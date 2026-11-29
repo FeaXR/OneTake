@@ -102,6 +102,32 @@ test('a recording grows, the view follows the live point while it is on screen, 
   near(ed.duration, 121);
 });
 
+test('while recording, zooming out fully shows all of it, and all of a set length', () => {
+  globalThis.requestAnimationFrame ??= () => 0;
+  (globalThis as { window?: unknown }).window ??= { studio: { setDirty: () => {} } };
+  const ed = new Editor();
+  ed.view.widthPx = 1000;
+  const info = { path: '/1025_live.wav', sampleRate: 48000, channels: 2, bitsPerSample: 24, sampleFormat: 'int' as const, frames: 0, duration: 0 };
+  ed.startLive(info, null as never);
+  ed.growTo(48000 * 300);
+  ed.zoomAt(0.001); // as far out as it goes
+  near(ed.view.start, 0);
+  assert.ok(ed.viewEnd >= ed.duration, `view ends at ${ed.viewEnd}`);
+  ed.endLive({ ...info, frames: 48000 * 300, duration: 300 });
+
+  const timed = new Editor();
+  timed.view.widthPx = 1000;
+  timed.liveLength = 3600;
+  timed.startLive({ ...info, frames: 0, duration: 0 }, null as never);
+  near(timed.viewEnd - timed.view.start, 60); // starts out on what is recorded, not the whole hour
+  timed.growTo(48000 * 120);
+  timed.zoomAt(0.001);
+  near(timed.view.start, 0);
+  near(timed.viewEnd, 3600);
+  timed.endLive({ ...info, frames: 48000 * 120, duration: 120 });
+  assert.equal(timed.liveLength, null);
+});
+
 test('a cut inside a fade pauses the fade instead of cutting it short', () => {
   const ed = new Editor();
   ed.settings = { ...DEFAULT_SETTINGS, fadeInSec: 2, fadeInCurve: 'tri', fadeOutSec: 1, fadeOutCurve: 'tri', cutCrossfadeMs: 0 };

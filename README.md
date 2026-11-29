@@ -130,7 +130,8 @@ Press **Record** in the toolbar (Ctrl+R) to record a new WAV instead of opening 
 
 - The dialog opens the input straight away, so you can check the level before starting. A Scarlett is chosen by default (afterwards, the input you used last). Inputs 1 and 2 are recorded as 24-bit stereo at the interface's sample rate; nothing is played back on the speakers while recording.
 - Choose the folder and the file name. The name starts with today's date (`1025_…`), so folder rules can fill in `{date}`.
-- While it records, the timeline grows to the red **live point**. Mark, cut and play as with any file: playback stops when it reaches the live point. The view follows the live point while it is on screen (toggle with **L** or the arrow button next to the meter).
+- **Length** (optional): `90` (seconds), `45m`, `1h30m` or `1:30:00` makes the recording stop by itself after exactly that long. While it runs, the toolbar shows the time recorded and the length (`● 12:05 / 1:30:00`, the time left in its tooltip), and the timeline marks where it stops. Empty records until **Stop**.
+- While it records, the timeline grows to the red **live point**. Mark, cut and play as with any file: playback stops when it reaches the live point. The view follows the live point while it is on screen (toggle with **L** or the arrow button next to the meter). Zoomed out fully, the view shows the whole recording so far, or with a set length all of it up to where it stops.
 - **Export all** writes the files whose end is already recorded; files that reach past the live point are marked *Still recording* and left for a later export.
 - The meter shows both inputs; **CLIP** lights up when an input reaches full scale and stays lit until you click it.
 - **Stop** asks first, then finishes the WAV. The computer is kept from going to sleep while recording.
@@ -151,7 +152,7 @@ one-take --stop                                                        # stops a
 - `--record` opens One Take (or uses the one that is running) and starts recording at once, in a window as usual: waveform, meter and **Stop** button. It uses an empty window (no file open, nothing recording) if there is one, else it opens a new one. So a second `--record` while one runs starts a second recording beside it, and a window with a file or a recording in it is never taken over.
 - `--dir`: the folder for the WAV, the current folder if left out. It is made if it does not exist.
 - `--name`: the file name, `.wav` added if missing. Left out, it is today's `MMDD_` and the last recording's name, as in the Record dialog. An existing file is never overwritten: the recording becomes `Sunday service (2).wav` instead.
-- `--duration`: stop by itself after `90` (seconds), `90s`, `45m`, `2h`, `1h30m`, `1:30` (minutes:seconds) or `1:30:00`. The file is exactly that long. Without it, the recording runs until **Stop** or `one-take --stop`.
+- `--duration`: stop by itself after `90` (seconds), `90s`, `45m`, `2h`, `1h30m`, `1:30` (minutes:seconds) or `1:30:00`. The file is exactly that long, as with **Length** in the Record dialog. Without it, the recording runs until **Stop** or `one-take --stop`.
 - `--input`: the audio input whose name contains this text (any case); left out, the one used last. If none matches, the message lists the inputs there are.
 - `--stop` stops every recording; `--stop --name Stage` only `Stage.wav` (and a `Stage (2).wav` that got a number). Each window's **Stop** button stops its own.
 - What happens is shown in the window and printed in the terminal that started One Take (`Recording to …`, `Recording saved: …`). Wrong options print the usage and exit with code 2; `--stop` exits with code 1 when One Take is not running. `one-take --help` lists the options.

@@ -787,6 +787,8 @@ export class Timeline {
         ctx.fillText(label, lx - ctx.measureText(label).width - 4, top + 8);
       }
     }
+    // A recording with a set length stops here by itself.
+    if (ed.recording && ed.liveLength !== null) dashed(ed.liveLength, COLORS.live, tr('tl.liveEnd'));
     if (ed.markIn !== null) dashed(ed.markIn, COLORS.markIn, tr('tl.markIn'));
     if (ed.cutMark !== null) dashed(ed.cutMark, COLORS.cut, tr('tl.markCut'));
 

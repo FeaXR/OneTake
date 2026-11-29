@@ -1489,6 +1489,7 @@ export class App {
     rb.title = recKey ? `${recTip} (${recKey})` : recTip;
     this.rec.box.classList.toggle('hidden', !recording);
     this.rec.time.textContent = `● ${this.recording.elapsedText}`;
+    this.rec.time.title = this.recording.elapsedTip;
     document.getElementById('empty-state')!.classList.toggle('hidden', !!ed.info);
     document.getElementById('empty-sub')!.textContent = t('empty.sub', { key: this.keymap.label('file.open') || 'Ctrl+O' });
 

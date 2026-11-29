@@ -1,6 +1,6 @@
 import { formatNumber, t, translateCodes } from '../shared/i18n/index.ts';
 import { formatTime } from '../shared/time.ts';
-import { freeName, withWav, type CliCommand } from '../shared/cli.ts';
+import { freeName, parseDuration, withWav, type CliCommand } from '../shared/cli.ts';
 import type { AudioInfo } from '../shared/types.ts';
 import { filenameProblem } from '../shared/validate.ts';
 import type { CaptureBlock } from './capture-worklet.ts';
@@ -55,8 +55,10 @@ export class RecordingController {
   private lastAppend: Promise<unknown> = Promise.resolve();
   private stopping: Promise<void> | null = null;
   private path = '';
-  /** Frames still to record when the recording has a set length (from the command line). */
+  /** Frames still to record when the recording has a set length. */
   private framesLeft: number | null = null;
+  /** The set length in seconds, or null when it records until stopped. */
+  private lengthSec: number | null = null;
   /** The recording was started from the command line, so what happens is printed there too. */
   private fromCommand = false;
   /** Closes the Record dialog while it is open. */
@@ -72,9 +74,17 @@ export class RecordingController {
     return this.writing || this.stopping !== null;
   }
 
-  /** Recorded length, for the toolbar. */
+  /** Recorded length, for the toolbar; with a set length also the length it stops at ("1:23 / 5:00"). */
   get elapsedText(): string {
-    return formatTime(this.active ? this.editor.duration : 0, 0);
+    const elapsed = formatTime(this.active ? this.editor.duration : 0, 0);
+    return this.lengthSec === null ? elapsed : `${elapsed} / ${formatTime(this.lengthSec, 0)}`;
+  }
+
+  /** The toolbar time's tooltip: with a set length, how long is left. */
+  get elapsedTip(): string {
+    if (this.lengthSec === null || !this.active) return t('tb.recTime.tip');
+    const left = Math.max(0, this.lengthSec - this.editor.duration);
+    return t('tb.recTime.leftTip', { left: formatTime(left, 0), length: formatTime(this.lengthSec, 0) });
   }
 
   // ---------- Starting ----------
@@ -117,6 +127,14 @@ export class RecordingController {
         if (e.key === 'Enter') void start();
       },
     });
+    // Empty: until Stop. Otherwise it stops by itself, as `--duration` does.
+    const length = h('input', {
+      type: 'text', class: 'rec-length', spellcheck: false, placeholder: t('dlg.rec.lengthNone'),
+      oninput: () => (error.textContent = ''),
+      onkeydown: (e: KeyboardEvent) => {
+        if (e.key === 'Enter') void start();
+      },
+    });
     this.dialogMeter = new Meter();
 
     const start = async () => {
@@ -124,6 +142,12 @@ export class RecordingController {
       const problem = this.nameProblem(name.value, folder);
       if (problem) {
         error.textContent = problem;
+        return;
+      }
+      const lengthSec = length.value.trim() ? parseDuration(length.value) : null;
+      if (length.value.trim() && lengthSec === null) {
+        error.textContent = t('dlg.rec.lengthBad', { value: length.value.trim() });
+        length.focus();
         return;
       }
       const file = /\.wav$/i.test(name.value.trim()) ? name.value.trim() : `${name.value.trim()}.wav`;
@@ -135,7 +159,7 @@ export class RecordingController {
       started = true;
       startBtn.disabled = true;
       try {
-        await this.start(folder, file);
+        await this.start(folder, file, lengthSec);
       } catch (err) {
         started = false;
         startBtn.disabled = false;
@@ -168,6 +192,8 @@ export class RecordingController {
         }, t('dlg.rec.chooseFolder'))),
         h('label', {}, t('dlg.rec.name')),
         h('div', {}, h('div', { class: 'inline' }, name, '.wav'), h('div', { class: 'form-note' }, t('dlg.rec.nameNote'))),
+        h('label', {}, t('dlg.rec.length')),
+        h('div', {}, length, h('div', { class: 'form-note' }, t('dlg.rec.lengthNote'))),
       ),
       error,
     );
@@ -213,10 +239,14 @@ export class RecordingController {
     return problem ? t(problem.key, problem.params) : null;
   }
 
-  private async start(folder: string, file: string): Promise<void> {
+  /** Starts writing `file`; with `lengthSec` it stops by itself after exactly that long. */
+  private async start(folder: string, file: string, lengthSec: number | null = null): Promise<void> {
     const capture = this.capture!;
     const info = await window.studio.startRecording(folder, file, capture.sampleRate, 2);
     this.path = info.path;
+    this.lengthSec = lengthSec;
+    this.framesLeft = lengthSec === null ? null : Math.round(lengthSec * capture.sampleRate);
+    this.editor.liveLength = lengthSec;
     this.peaks = PeakPyramid.empty();
     this.lastAppend = Promise.resolve();
     this.meter.reset();
@@ -270,13 +300,11 @@ export class RecordingController {
     const capture = await InputCapture.open(input.id, (b) => this.onBlock(b), () => void this.onInputLost());
     this.capture = capture;
     const file = freeName(name, await window.studio.listFiles(command.dir));
-    this.framesLeft = command.durationSec ? Math.round(command.durationSec * capture.sampleRate) : null;
     this.fromCommand = true;
     try {
-      await this.start(command.dir, file);
+      await this.start(command.dir, file, command.durationSec ?? null);
     } catch (err) {
       this.closeInput();
-      this.framesLeft = null;
       this.fromCommand = false;
       throw err;
     }
@@ -362,6 +390,7 @@ export class RecordingController {
       } finally {
         this.writing = false;
         this.framesLeft = null;
+        this.lengthSec = null;
         this.fromCommand = false;
         this.stopping = null;
         this.meter.reset();

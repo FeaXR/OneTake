@@ -89,6 +89,7 @@ export const en = {
   'tb.follow.tip': 'Follow the live point: the view scrolls along while the live point is on screen',
   'tb.meter.tip': 'Input level, left and right. CLIP: the input reached full scale; click to clear.',
   'tb.recTime.tip': 'Recorded so far',
+  'tb.recTime.leftTip': '{left} left: stops by itself at {length}',
   'meter.clip': 'CLIP',
 
   // Empty state
@@ -254,6 +255,10 @@ export const en = {
   'dlg.rec.noFolder': 'Choose a folder',
   'dlg.rec.name': 'File name',
   'dlg.rec.nameNote': 'Starting with the date (MMDD_) lets folder rules use {date}.',
+  'dlg.rec.length': 'Length',
+  'dlg.rec.lengthNone': 'Until stopped',
+  'dlg.rec.lengthNote': 'Stops by itself after this long: 90 (seconds), 45m, 1h30m or 1:30:00. Empty: records until you press Stop.',
+  'dlg.rec.lengthBad': '{value} is not a length such as 90, 45m, 1h30m or 1:30:00.',
   'dlg.rec.exists': 'A file named {name} is already in this folder.',
   'dlg.rec.openFailed': 'Could not open the input: {error}',
   'dlg.rec.noInputs': 'No audio input was found.',
@@ -351,6 +356,7 @@ export const en = {
   'tl.markIn': 'IN',
   'tl.markCut': 'CUT',
   'tl.live': 'REC',
+  'tl.liveEnd': 'STOP',
   'ctx.playSegment': 'Play segment',
   'ctx.playAroundCut': 'Play around cut',
   'ctx.zoomTo': 'Zoom to this',

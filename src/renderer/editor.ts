@@ -51,6 +51,8 @@ export class Editor {
   recording = false;
   /** Scroll along with the live point while it is on screen. */
   followLive = true;
+  /** While a recording with a set length runs: the length it stops at, in seconds. */
+  liveLength: number | null = null;
 
   /** Visible window of the timeline. */
   view = { start: 0, secPerPx: 0.01, widthPx: 1000 };
@@ -130,6 +132,7 @@ export class Editor {
   endLive(info: AudioInfo): void {
     if (!this.recording) return;
     this.recording = false;
+    this.liveLength = null;
     if (this.info) Object.assign(this.info, { frames: info.frames, duration: info.duration });
     this.clampView();
     this.notify('length', 'view', 'ui');
@@ -422,8 +425,15 @@ export class Editor {
   }
 
   get maxSecPerPx(): number {
-    const span = this.recording ? Math.max(this.duration, LIVE_VIEW_SEC) : this.duration || 1;
+    // While recording, all of it fits with the room kept ahead of the live point, and so does
+    // the whole of a set length.
+    const span = this.recording ? Math.max(this.liveFitSpan, this.liveLength ?? 0) : this.duration || 1;
     return Math.max(this.minSecPerPx, span / Math.max(1, this.view.widthPx));
+  }
+
+  /** While recording: the span that shows everything recorded so far, with room ahead of the live point. */
+  private get liveFitSpan(): number {
+    return Math.max(this.duration / (1 - LIVE_FOLLOW_MARGIN), LIVE_VIEW_SEC);
   }
 
   get viewEnd(): number {
@@ -449,7 +459,7 @@ export class Editor {
     this.view.secPerPx = clamp(this.view.secPerPx, this.minSecPerPx, this.maxSecPerPx);
     const span = this.view.widthPx * this.view.secPerPx;
     // While recording, the view may run a little past the live point, so there is room to follow it.
-    const end = this.recording ? this.duration + span * LIVE_FOLLOW_MARGIN : this.duration;
+    const end = this.recording ? Math.max(this.duration + span * LIVE_FOLLOW_MARGIN, this.liveLength ?? 0) : this.duration;
     this.view.start = clamp(this.view.start, 0, Math.max(0, end - span));
   }
 
@@ -474,7 +484,10 @@ export class Editor {
   }
 
   zoomToFit(): void {
-    this.view.secPerPx = this.maxSecPerPx;
+    // While recording: what is recorded, not all of a set length (which would start out tiny).
+    this.view.secPerPx = this.recording
+      ? Math.max(this.minSecPerPx, this.liveFitSpan / Math.max(1, this.view.widthPx))
+      : this.maxSecPerPx;
     this.view.start = 0;
     this.clampView();
     this.notify('view');

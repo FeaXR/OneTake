@@ -219,6 +219,7 @@ button.meter-clip {
 }
 button.meter-clip.on { color: #fff; background: var(--danger); }
 .rec-name { width: 260px; }
+.rec-length { width: 140px; }
 .form-note.err { color: var(--danger); min-height: 1.2em; }
 
 /* ---------- Workspace ---------- */
@@ -431,7 +432,10 @@ input.invalid { border-color: var(--danger); }
 .modal-body { padding: 14px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; line-height: 1.5; }
 .modal-foot { padding: 12px 18px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 
-.form-grid { display: grid; grid-template-columns: 170px 1fr; gap: 8px 12px; align-items: center; }
+.form-grid { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 8px 12px; align-items: center; }
+/* A long path or note must not widen the dialog: paths shorten with an ellipsis, notes wrap. */
+.form-grid > * { min-width: 0; }
+.form-grid .form-note { overflow-wrap: anywhere; }
 .form-grid .inline { display: flex; gap: 8px; align-items: center; }
 .form-grid input[type='number'] { width: 90px; }
 .form-note { color: var(--text-dim); font-size: 12px; }

@@ -46,10 +46,10 @@ export class Overview {
     return e.clientX - this.canvas.getBoundingClientRect().left;
   }
 
-  /** Time across the strip: the file, or while recording also the empty view ahead of the live point. */
+  /** Time across the strip: the file, or while recording also the empty view ahead of the live point (and a set length). */
   private span(): number {
     const ed = this.editor;
-    return ed.recording ? Math.max(ed.duration, ed.viewEnd) : ed.duration;
+    return ed.recording ? Math.max(ed.duration, ed.viewEnd, ed.liveLength ?? 0) : ed.duration;
   }
 
   private xToTime(x: number): number {
