@@ -134,6 +134,7 @@ export class App {
     this.registerCommands();
     this.buildToolbar();
     this.labelAreas();
+    panelSplitter(document.getElementById('panel')!);
     this.buildStatusbar();
     this.bindGlobalEvents();
     ed.subscribe(() => this.refreshChrome());
@@ -1572,6 +1573,8 @@ export class App {
     const recTip = recording ? t('tb.stop.tip') : t('tb.record.tip');
     rb.title = recKey ? `${recTip} (${recKey})` : recTip;
     this.rec.box.classList.toggle('hidden', !recording);
+    // While recording, the recorded time leads and the playhead clock steps back (see styles).
+    document.body.classList.toggle('is-recording', recording);
     this.rec.time.textContent = `● ${this.recording.elapsedText}`;
     this.rec.time.title = this.recording.elapsedTip;
     document.getElementById('empty-state')!.classList.toggle('hidden', !!ed.info);
@@ -1819,4 +1822,61 @@ function linkLabels(root: HTMLElement): void {
       if (!control.hasAttribute('aria-label')) control.setAttribute('aria-labelledby', label.id);
     }
   }
+}
+
+const PANEL_WIDTH_KEY = 'one-take.panelWidth';
+const PANEL_DEFAULT = 470;
+const PANEL_MIN = 340;
+
+/**
+ * The file list's width: dragged at its left edge (or with ←/→ there), kept for next time,
+ * double-click for the default. The list never takes more than 60% of the window, so the
+ * waveform keeps room in a narrow window.
+ */
+function panelSplitter(panel: HTMLElement): void {
+  const root = document.documentElement;
+  const max = () => Math.max(PANEL_MIN, Math.round(window.innerWidth * 0.6));
+  const set = (px: number, save = true) => {
+    const width = Math.round(clamp(px, PANEL_MIN, max()));
+    root.style.setProperty('--panel-w', `${width}px`);
+    handle.setAttribute('aria-valuenow', String(width));
+    if (save) localStorage.setItem(PANEL_WIDTH_KEY, String(width));
+  };
+  const handle = h('div', {
+    class: 'panel-splitter',
+    role: 'separator',
+    'aria-orientation': 'vertical',
+    'aria-label': t('a11y.splitter'),
+    'aria-valuemin': String(PANEL_MIN),
+    title: t('panel.splitter.tip'),
+    tabindex: '0',
+    ondblclick: () => set(PANEL_DEFAULT),
+    onkeydown: (e: KeyboardEvent) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      e.stopPropagation();
+      set(panel.offsetWidth + (e.key === 'ArrowLeft' ? 20 : -20));
+    },
+    onpointerdown: (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      handle.setPointerCapture(e.pointerId);
+      const startX = e.clientX;
+      const startW = panel.offsetWidth;
+      handle.classList.add('dragging');
+      const move = (ev: PointerEvent) => set(startW + startX - ev.clientX, false);
+      const end = () => {
+        handle.removeEventListener('pointermove', move);
+        handle.classList.remove('dragging');
+        set(panel.offsetWidth);
+      };
+      handle.addEventListener('pointermove', move);
+      handle.addEventListener('pointerup', end, { once: true });
+      handle.addEventListener('lostpointercapture', end, { once: true });
+    },
+  });
+  panel.prepend(handle);
+  set(Number(localStorage.getItem(PANEL_WIDTH_KEY)) || PANEL_DEFAULT, false);
+  window.addEventListener('resize', () => handle.setAttribute('aria-valuemax', String(max())));
+  handle.setAttribute('aria-valuemax', String(max()));
 }

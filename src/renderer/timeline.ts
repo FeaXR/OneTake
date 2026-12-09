@@ -9,7 +9,8 @@ import type { Player } from './player.ts';
 const RULER_H = 26;
 const LANE_ROW_H = 20;
 const SEG_LANE_H = LANE_ROW_H * 2 + 4;
-const CUT_LANE_H = 20;
+/** Tall enough to aim a drag at; a cut's bar is drawn 4px smaller. */
+const CUT_LANE_H = 28;
 const EDGE_PX = 6;
 const SNAP_PX = 8;
 const DRAG_THRESHOLD_PX = 3;
@@ -63,6 +64,8 @@ export class Timeline {
   private lastPointer = { x: 0, y: 0, alt: false };
   private autoScrollTimer = 0;
   private readonly envelope = { min: 0, max: 0 };
+  /** The lane a drag from where the pointer is would make something in, lit up while hovered. */
+  private hoverLane: 'segment' | 'cut' | null = null;
 
   constructor(canvas: HTMLCanvasElement, editor: Editor, player: Player, host: TimelineHost) {
     this.canvas = canvas;
@@ -76,6 +79,7 @@ export class Timeline {
     canvas.addEventListener('pointermove', (e) => this.onPointerMove(e));
     canvas.addEventListener('pointerup', (e) => this.onPointerUp(e));
     canvas.addEventListener('pointercancel', () => this.endDrag());
+    canvas.addEventListener('pointerleave', () => this.setHoverLane(null));
     canvas.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
     canvas.addEventListener('dblclick', (e) => this.onDoubleClick(e));
     canvas.addEventListener('contextmenu', (e) => this.onContextMenu(e));
@@ -386,6 +390,18 @@ export class Timeline {
     else if (hit.type === 'empty' && (hit.area === 'segLane' || hit.area === 'cutLane')) cursor = 'crosshair';
     else if (hit.area === 'wave' && this.editor.tool !== 'select') cursor = 'crosshair';
     this.canvas.style.cursor = cursor;
+    const tool = this.editor.tool;
+    const lane = hit.type !== 'empty' ? null
+      : hit.area === 'segLane' || (hit.area === 'wave' && tool === 'segment') ? 'segment'
+      : hit.area === 'cutLane' || (hit.area === 'wave' && tool === 'cut') ? 'cut'
+      : null;
+    this.setHoverLane(lane);
+  }
+
+  private setHoverLane(lane: 'segment' | 'cut' | null): void {
+    if (lane === this.hoverLane) return;
+    this.hoverLane = lane;
+    this.draw();
   }
 
   private onWheel(e: WheelEvent): void {
@@ -535,6 +551,12 @@ export class Timeline {
     ctx.fillStyle = COLORS.laneBg;
     ctx.fillRect(0, RULER_H, w, SEG_LANE_H);
     ctx.fillRect(0, waveBottom, w, CUT_LANE_H);
+    if (this.hoverLane) {
+      ctx.fillStyle = withAlpha(this.hoverLane === 'cut' ? COLORS.cut : COLORS.wave, 0.1);
+      if (this.hoverLane === 'segment') ctx.fillRect(0, RULER_H, w, SEG_LANE_H);
+      else ctx.fillRect(0, waveBottom, w, CUT_LANE_H);
+    }
+    this.drawLaneLabels(waveBottom);
 
     // Segment tint behind the waveform.
     for (const s of ed.project.segments) {
@@ -613,6 +635,27 @@ export class Timeline {
     }
     ctx.fillStyle = COLORS.border;
     ctx.fillRect(0, RULER_H - 1, w, 1);
+  }
+
+  /**
+   * Says what each lane is for, faintly at its left end, while nothing covers that spot: the
+   * lanes look like plain bands otherwise, and a drag in the wrong one makes the wrong thing.
+   */
+  private drawLaneLabels(waveBottom: number): void {
+    const { ctx } = this;
+    const ed = this.editor;
+    ctx.font = '11px "Segoe UI", sans-serif';
+    ctx.textBaseline = 'middle';
+    const free = (regions: readonly { start: number; end: number }[], width: number) =>
+      !regions.some((r) => ed.timeToX(r.start) < width + 16 && ed.timeToX(r.end) > 0);
+    const label = (text: string, y: number, lit: boolean, regions: readonly { start: number; end: number }[]) => {
+      const width = ctx.measureText(text).width;
+      if (!free(regions, width)) return;
+      ctx.fillStyle = withAlpha(COLORS.rulerText, lit ? 0.9 : 0.55);
+      ctx.fillText(text, 8, y);
+    };
+    label(tr('tl.segLane'), RULER_H + SEG_LANE_H / 2, this.hoverLane === 'segment', ed.project.segments);
+    label(tr('tl.cutLane'), waveBottom + CUT_LANE_H / 2, this.hoverLane === 'cut', ed.project.cuts);
   }
 
   private drawSegmentBars(): void {

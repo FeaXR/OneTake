@@ -74,6 +74,11 @@ export class OutputPanel {
    * rest, until every file has a name again.
    */
   private strict = false;
+  /**
+   * Rows whose notes keep their height for now: the row being edited, and for a moment the row
+   * just left, so a note that goes away does not move the rows below under the pointer.
+   */
+  private readonly heldUntil = new Map<string, number>();
 
   constructor(root: HTMLElement, editor: Editor, actions: PanelActions) {
     this.editor = editor;
@@ -181,7 +186,11 @@ export class OutputPanel {
         const s = seg();
         if (s) s.filename = name.value;
       }),
-      onblur: () => ed.endGesture(),
+      onblur: () => {
+        this.heldUntil.set(id, performance.now() + HOLD_MS);
+        window.setTimeout(() => this.update(), HOLD_MS + 20);
+        ed.endGesture();
+      },
       onkeydown: (e: KeyboardEvent) => {
         if (e.key === 'Enter' || e.key === 'Escape') name.blur();
         // Names have no spaces, so Space keeps its usual job even while typing a name right
@@ -387,6 +396,10 @@ export class OutputPanel {
     row.bitrateGroup.classList.toggle('override', seg.bitrate !== undefined);
     row.bitrateGroup.title = `${t('panel.bitrate.tip')}. ${source(seg.bitrate !== undefined, `${options.bitrateDefault} kbps`)}`;
     this.fillFolder(row, seg);
+    // While the row is edited (and just after), its notes area only grows, never shrinks.
+    const held = row.el.contains(document.activeElement) || (this.heldUntil.get(seg.id) ?? 0) > performance.now();
+    row.issues.style.minHeight = held ? `${Math.max(row.issues.offsetHeight, parseFloat(row.issues.style.minHeight) || 0)}px` : '';
+    if (!held) this.heldUntil.delete(seg.id);
     row.issues.replaceChildren(
       ...(issues.unnamed ? [h('div', { class: 'pending' }, t('issue.needsName'))] : []),
       ...issues.errors.map((e) => h('div', { class: 'err' }, t(e.key, e.params))),
@@ -584,5 +597,8 @@ function setPressed(b: HTMLElement, on: boolean): void {
   b.classList.toggle('active', on);
   b.setAttribute('aria-pressed', String(on));
 }
+
+/** How long a row just left keeps its height. */
+const HOLD_MS = 600;
 
 type ShownIssues = SegmentIssues & { unnamed: boolean };
