@@ -480,6 +480,7 @@ export const hu: Record<keyof typeof en, Message> = {
   'sc.group.record': 'Felvétel',
 
   'err.folderMissing': 'A(z) {dir} még nem létezik. Az első exportálás hozza létre.',
+  'err.driveUnavailable': 'A(z) {drive} meghajtó nem érhető el a One Take számára, akkor sem, ha a Fájlkezelő mutatja. Ez akkor fordul elő, ha a meghajtót (egy csatlakoztatott hálózati meghajtót vagy rclone-csatolást) és a One Take-et eltérő módon indították: az egyiket rendszergazdai jogokkal, a másikat anélkül, például egy legmagasabb jogosultsággal futó Feladatütemező-feladattal. Indítsd el mindkettőt ugyanúgy, majd zárd be a One Take összes ablakát, és indítsd el újra.',
   'err.notWav': 'Nem WAV fájl',
   'err.noFmt': 'A WAV fájlból hiányzik a formátumleírás',
   'err.noData': 'A WAV fájl nem tartalmaz hangadatot',

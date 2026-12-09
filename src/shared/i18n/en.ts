@@ -493,6 +493,7 @@ export const en = {
 
   // Errors raised in the main process (sent as codes, shown in the UI language)
   'err.folderMissing': '{dir} does not exist yet. It is made by the first export.',
+  'err.driveUnavailable': 'Drive {drive} is not available to One Take, even if File Explorer shows it. This happens when the drive (a mapped network drive or an rclone mount) and One Take were started differently, one with administrator rights and one without, for example by a Task Scheduler task with “Run with highest privileges”. Start both the same way, then close every One Take window and start it again.',
   'err.notWav': 'Not a WAV file',
   'err.noFmt': 'The WAV file has no format chunk',
   'err.noData': 'The WAV file has no audio data',

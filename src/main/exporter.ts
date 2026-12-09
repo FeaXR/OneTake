@@ -7,6 +7,7 @@ import type { ExportProgress, ExportRequest, ExportResult, Segment } from '../sh
 import { buildFilterGraph } from './filtergraph.ts';
 import { ffmpegPath } from './ffmpeg.ts';
 import { readWavLayout, type WavLayout } from './wav.ts';
+import { assertDrivesAvailable } from './drives.ts';
 
 class Cancelled extends Error {}
 
@@ -64,6 +65,8 @@ export async function runExport(
   onProgress: (p: ExportProgress) => void,
   signal: AbortSignal,
 ): Promise<ExportResult> {
+  // A drive that File Explorer shows but this process cannot see would otherwise fail as ENOENT.
+  assertDrivesAvailable([req.wavPath, ...req.segments.map((seg) => seg.outputDir)]);
   const layout = readWavLayout(req.wavPath);
   const { settings } = req;
   const xf = settings.cutCrossfadeMs / 1000;

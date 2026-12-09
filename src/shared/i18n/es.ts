@@ -485,6 +485,7 @@ export const es: Record<keyof typeof en, Message> = {
   'sc.group.record': 'Grabación',
 
   'err.folderMissing': '{dir} todavía no existe. Se crea con la primera exportación.',
+  'err.driveUnavailable': 'La unidad {drive} no está disponible para One Take, aunque el Explorador de archivos la muestre. Ocurre cuando la unidad (una unidad de red asignada o un montaje de rclone) y One Take se iniciaron de forma distinta, una con derechos de administrador y otra sin ellos, por ejemplo con una tarea del Programador de tareas que se ejecuta con los privilegios más altos. Inicia ambos de la misma forma, cierra todas las ventanas de One Take y vuelve a abrirlo.',
   'err.notWav': 'No es un archivo WAV',
   'err.noFmt': 'El archivo WAV no tiene bloque de formato',
   'err.noData': 'El archivo WAV no tiene datos de audio',

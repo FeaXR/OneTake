@@ -485,6 +485,7 @@ export const de: Record<keyof typeof en, Message> = {
   'sc.group.record': 'Aufnahme',
 
   'err.folderMissing': '{dir} gibt es noch nicht. Der Ordner entsteht beim ersten Export.',
+  'err.driveUnavailable': 'Laufwerk {drive} ist für One Take nicht verfügbar, auch wenn der Explorer es anzeigt. Das passiert, wenn das Laufwerk (ein verbundenes Netzlaufwerk oder ein rclone-Mount) und One Take unterschiedlich gestartet wurden, eines mit Administratorrechten und eines ohne, etwa durch eine Aufgabe der Aufgabenplanung, die mit höchsten Privilegien läuft. Starten Sie beide auf dieselbe Weise, schließen Sie dann alle Fenster von One Take und starten Sie es neu.',
   'err.notWav': 'Keine WAV-Datei',
   'err.noFmt': 'Die WAV-Datei hat keinen Format-Chunk',
   'err.noData': 'Die WAV-Datei enthält keine Audiodaten',

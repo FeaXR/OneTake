@@ -4,6 +4,7 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { codedError, resolveLanguage, setLanguage, t } from '../shared/i18n/index.ts';
+import { assertDrivesAvailable } from './drives.ts';
 import type { AudioInfo, ExportRequest, LoadedAudio, Project, Settings, UpdateState } from '../shared/types.ts';
 import { runExport } from './exporter.ts';
 import { loadPeaks, savePeaks } from './peaks.ts';
@@ -377,6 +378,7 @@ function registerIpc(): void {
     const ws = stateOf(e.sender);
     if (ws.recording) throw codedError('err.alreadyRecording');
     const path = resolve(dir, name);
+    assertDrivesAvailable([path]);
     let rec: WavRecorder;
     try {
       // A folder given on the command line may not exist yet.
@@ -450,6 +452,7 @@ function registerIpc(): void {
   ipcMain.handle('fs:existing', (_e, dir: string, names: string[]) => names.filter((n) => existsSync(join(dir, n))));
   ipcMain.handle('shell:showInFolder', (_e, path: string) => shell.showItemInFolder(path));
   ipcMain.handle('shell:openFolder', async (_e, dir: string) => {
+    assertDrivesAvailable([dir]);
     if (!existsSync(dir)) throw codedError('err.folderMissing', { dir });
     const error = await shell.openPath(dir);
     if (error) throw new Error(error);

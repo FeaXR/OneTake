@@ -486,6 +486,7 @@ export const fr: Record<keyof typeof en, Message> = {
   'sc.group.record': 'Enregistrement',
 
   'err.folderMissing': '{dir} n’existe pas encore. Il sera créé au premier export.',
+  'err.driveUnavailable': 'Le lecteur {drive} n’est pas accessible à One Take, même si l’Explorateur de fichiers l’affiche. Cela arrive quand le lecteur (un lecteur réseau connecté ou un montage rclone) et One Take ont été lancés différemment, l’un avec les droits d’administrateur et l’autre sans, par exemple par une tâche du Planificateur de tâches exécutée avec les autorisations maximales. Lancez-les de la même façon, puis fermez toutes les fenêtres de One Take et relancez-le.',
   'err.notWav': 'Ce n’est pas un fichier WAV',
   'err.noFmt': 'Le fichier WAV n’a pas de bloc de format',
   'err.noData': 'Le fichier WAV ne contient pas de données audio',
