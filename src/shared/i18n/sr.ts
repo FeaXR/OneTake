@@ -250,6 +250,7 @@ export const sr: Record<keyof typeof en, Message> = {
   'btn.dontSave': 'Немој да сачуваш',
   'btn.save': 'Сачувај',
   'btn.close': 'Затвори',
+  'btn.exportNewOnly': (p) => `Извези само нове (${p.count} ${files(p.count)})`,
   'btn.overwrite': 'Замени',
   'btn.showInFolder': 'Прикажи у фасцикли',
   'dlg.overwrite.title': 'Заменити датотеке?',

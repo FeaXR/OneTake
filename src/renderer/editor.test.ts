@@ -159,3 +159,17 @@ test('every fade curve reaches full volume exactly at the end of the fade', asyn
     near(fadeGain(curve, 0), 0);
   }
 });
+
+test('segments keep their colour when one is added before them, and neighbours differ', () => {
+  const ed = new Editor();
+  const seg = (id: string, start: number): Segment => ({ id, filename: id, start, end: start + 5 });
+  ed.project = { version: 1, outputDirs: [], numberStarts: {}, cuts: [], segments: [seg('a', 10), seg('b', 20), seg('c', 30)] };
+  const before = ['a', 'b', 'c'].map((id) => ed.segmentColor(id));
+  assert.equal(new Set(before).size, 3);
+  ed.project.segments.push(seg('new', 0));
+  assert.deepEqual(['a', 'b', 'c'].map((id) => ed.segmentColor(id)), before);
+  assert.notEqual(ed.segmentColor('new'), ed.segmentColor('a'));
+  ed.project.segments.push(seg('mid', 15));
+  const mid = ed.segmentColor('mid');
+  assert.ok(mid !== ed.segmentColor('a') && mid !== ed.segmentColor('b'));
+});

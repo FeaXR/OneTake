@@ -24,7 +24,7 @@ test('every translation uses the same placeholders as English', () => {
 });
 
 test('texts with plurals show every value, in every language', () => {
-  const keys = ['toast.needsFixing', 'dlg.overwrite.message', 'dlg.rec.format', 'export.title', 'export.toMany', 'export.allDone', 'export.cancelledSummary', 'export.errorSummary', 'panel.cuts'] as const;
+  const keys = ['toast.needsFixing', 'dlg.overwrite.message', 'dlg.rec.format', 'export.title', 'export.toMany', 'export.allDone', 'export.cancelledSummary', 'export.errorSummary', 'panel.cuts', 'btn.exportNewOnly'] as const;
   for (const lang of Object.keys(LANGUAGES) as Language[]) {
     setLanguage(lang);
     for (const key of keys) {

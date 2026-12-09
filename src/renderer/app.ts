@@ -863,19 +863,34 @@ export class App {
     const names = segments.map((s) => outputFilename(ed.fileName(s).name));
     const options = segments.map((s) => ed.outputOptions(s));
     const existing: string[] = [];
+    const replaces = new Set<number>();
     for (const dir of new Set(folders)) {
       const inDir = names.filter((_, i) => folders[i] === dir);
       for (const name of await window.studio.existingFiles(dir, inDir)) {
         existing.push(multipleFolders ? `${basename(dir)}/${name}` : name);
+        names.forEach((n, i) => folders[i] === dir && n === name && replaces.add(i));
       }
     }
     if (existing.length) {
       const list = existing.length <= 6
         ? existing.join(', ')
         : t('dlg.overwrite.more', { list: existing.slice(0, 6).join(', '), n: existing.length - 6 });
-      const answer = await choose(t('dlg.overwrite.title'), t('dlg.overwrite.message', { count: existing.length, list }),
-        [{ label: t('btn.cancel'), value: 'cancel' }, { label: t('btn.overwrite'), value: 'ok', primary: true }], 'cancel');
-      if (answer !== 'ok') return;
+      const fresh = segments.length - replaces.size;
+      // Replacing files cannot be undone, so the safe answer has the focus and Enter does not overwrite.
+      const answer = await choose(t('dlg.overwrite.title'), t('dlg.overwrite.message', { count: existing.length, list }), [
+        { label: t('btn.cancel'), value: 'cancel', focus: true },
+        ...(fresh > 0 ? [{ label: t('btn.exportNewOnly', { count: fresh }), value: 'new' as const, primary: true }] : []),
+        { label: t('btn.overwrite'), value: 'ok', danger: true },
+      ], 'cancel');
+      if (answer === 'cancel') return;
+      if (answer === 'new') {
+        for (const i of [...replaces].sort((a, b) => b - a)) {
+          segments.splice(i, 1);
+          folders.splice(i, 1);
+          names.splice(i, 1);
+          options.splice(i, 1);
+        }
+      }
     }
 
     this.player.pause();

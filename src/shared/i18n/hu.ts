@@ -239,6 +239,7 @@ export const hu: Record<keyof typeof en, Message> = {
   'btn.dontSave': 'Nem mentem',
   'btn.save': 'Mentés',
   'btn.close': 'Bezárás',
+  'btn.exportNewOnly': 'Csak az új fájlok exportálása ({count})',
   'btn.overwrite': 'Felülírás',
   'btn.showInFolder': 'Megjelenítés a mappában',
   'dlg.overwrite.title': 'Felülírod a fájlokat?',

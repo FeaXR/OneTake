@@ -80,8 +80,10 @@ test('export writes normalized, cut MP3s', async () => {
 
     const loud = maxVolumeDb(join(dir, 'Full.mp3'));
     const quiet = maxVolumeDb(join(dir, 'Quiet.mp3'));
-    assert.ok(loud > -0.6 && loud <= 0.3, `Full.mp3 peak ${loud} dB`);
-    assert.ok(Math.abs(quiet - 20 * Math.log10(0.6)) < 0.6, `Quiet.mp3 peak ${quiet} dB`);
+    // The default "100%" level is −1 dBFS (Settings → ceilingDb).
+    const ceiling = DEFAULT_SETTINGS.ceilingDb;
+    assert.ok(loud > ceiling - 0.6 && loud <= ceiling + 0.3, `Full.mp3 peak ${loud} dB`);
+    assert.ok(Math.abs(quiet - (20 * Math.log10(0.6) + ceiling)) < 0.6, `Quiet.mp3 peak ${quiet} dB`);
 
     // 10.5 s minus the 2 s cut, minus one 10 ms crossfade (MP3 padding adds a few ms).
     const length = durationOf(join(dir, 'Quiet.mp3'));

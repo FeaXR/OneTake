@@ -242,6 +242,7 @@ export const de: Record<keyof typeof en, Message> = {
   'btn.dontSave': 'Nicht speichern',
   'btn.save': 'Speichern',
   'btn.close': 'Schließen',
+  'btn.exportNewOnly': (p) => `Nur ${p.count} ${Number(p.count) === 1 ? 'neue Datei' : 'neue Dateien'} exportieren`,
   'btn.overwrite': 'Überschreiben',
   'btn.showInFolder': 'Im Ordner anzeigen',
   'dlg.overwrite.title': 'Dateien überschreiben?',

@@ -169,6 +169,7 @@ button.active { background: var(--accent-dim); border-color: var(--accent); }
 button.primary { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 button.primary:hover:not(:disabled) { background: var(--primary-hover); }
 button.danger:hover:not(:disabled) { background: var(--danger-bg); }
+button.danger:not(.icon) { color: var(--danger); border-color: var(--danger); }
 button svg { width: 16px; height: 16px; flex: none; }
 
 .segmented { display: inline-flex; background: var(--bg-3); border-radius: var(--radius); padding: 2px; }

@@ -122,23 +122,26 @@ function modalOpenOver(el: HTMLElement): boolean {
 export function choose<T extends string>(
   title: string,
   message: string,
-  buttons: { label: string; value: T; primary?: boolean }[],
+  buttons: { label: string; value: T; primary?: boolean; danger?: boolean; focus?: boolean }[],
   cancelValue: T,
 ): Promise<T> {
+  // The button that starts with the focus: one marked `focus`, else the primary one.
+  const marked = buttons.findIndex((b) => b.focus);
+  const focused = marked >= 0 ? marked : buttons.findIndex((b) => b.primary);
   return new Promise((resolve) => {
     let result = cancelValue;
     const m = openModal(title, { onClose: () => resolve(result) });
     m.body.append(h('div', {}, message));
     for (const b of buttons) {
       const btn = h('button', {
-        class: b.primary ? 'primary' : '',
+        class: [b.primary ? 'primary' : '', b.danger ? 'danger' : ''].filter(Boolean).join(' '),
         onclick: () => {
           result = b.value;
           m.close();
         },
       }, b.label);
       m.foot.append(btn);
-      if (b.primary) queueMicrotask(() => btn.focus());
+      if (buttons.indexOf(b) === focused) queueMicrotask(() => btn.focus());
     }
   });
 }

@@ -115,7 +115,8 @@ export const DEFAULT_SETTINGS: Settings = {
   fadeOutSec: 2,
   fadeOutCurve: 'exp',
   fadeMarkerStyle: 'dashed',
-  ceilingDb: 0,
+  // A little below full scale, so MP3 encoding does not clip on the loudest peaks.
+  ceilingDb: -1,
   cutCrossfadeMs: 10,
   defaultBitrate: 320,
   defaultPeakTarget: 1,

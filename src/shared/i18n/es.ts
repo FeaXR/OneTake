@@ -242,6 +242,7 @@ export const es: Record<keyof typeof en, Message> = {
   'btn.dontSave': 'No guardar',
   'btn.save': 'Guardar',
   'btn.close': 'Cerrar',
+  'btn.exportNewOnly': (p) => (Number(p.count) === 1 ? `Exportar solo ${p.count} archivo nuevo` : `Exportar solo los ${p.count} archivos nuevos`),
   'btn.overwrite': 'Sobrescribir',
   'btn.showInFolder': 'Mostrar en la carpeta',
   'dlg.overwrite.title': '¿Sobrescribir los archivos?',

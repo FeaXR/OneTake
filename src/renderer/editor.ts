@@ -375,13 +375,46 @@ export class Editor {
     return this.selection?.kind === 'segment' ? (this.region(this.selection) as Segment | undefined) : undefined;
   }
 
+  /** Colour of each segment by id (an index into SEGMENT_COLORS); see segmentColor(). */
+  private colorIndex = new Map<string, number>();
+
   segmentNumber(id: string): number {
     return this.sortedSegments().findIndex((s) => s.id === id) + 1;
   }
 
+  /**
+   * A segment's colour, given once when it first shows and kept after that, so adding a segment
+   * earlier in the recording does not recolour all the ones after it. An undone delete brings
+   * the segment back with its own id, and so with its own colour.
+   */
   segmentColor(id: string): string {
-    const n = this.segmentNumber(id);
-    return SEGMENT_COLORS[(Math.max(1, n) - 1) % SEGMENT_COLORS.length];
+    if (!this.colorIndex.has(id)) this.assignColors();
+    return SEGMENT_COLORS[this.colorIndex.get(id) ?? 0];
+  }
+
+  /**
+   * Gives every segment without a colour one, in time order: a colour neither neighbour has,
+   * the least used of those, the first in the list on a tie. Opening a file colours its
+   * segments in turn, as before.
+   */
+  private assignColors(): void {
+    const sorted = this.sortedSegments();
+    const used = SEGMENT_COLORS.map(() => 0);
+    for (const s of sorted) {
+      const c = this.colorIndex.get(s.id);
+      if (c !== undefined) used[c]++;
+    }
+    sorted.forEach((s, i) => {
+      if (this.colorIndex.has(s.id)) return;
+      const near = [sorted[i - 1], sorted[i + 1]].map((n) => n && this.colorIndex.get(n.id));
+      let best = -1;
+      for (let c = 0; c < SEGMENT_COLORS.length; c++) {
+        if (near.includes(c)) continue;
+        if (best < 0 || used[c] < used[best]) best = c;
+      }
+      this.colorIndex.set(s.id, best);
+      used[best]++;
+    });
   }
 
   select(sel: Selection | null): void {

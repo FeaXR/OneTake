@@ -246,6 +246,7 @@ export const en = {
   'btn.dontSave': "Don't save",
   'btn.save': 'Save',
   'btn.close': 'Close',
+  'btn.exportNewOnly': (p) => `Export only the ${p.count} new file${s(p.count)}`,
   'btn.overwrite': 'Overwrite',
   'btn.showInFolder': 'Show in folder',
   'dlg.overwrite.title': 'Overwrite files?',
