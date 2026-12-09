@@ -126,7 +126,7 @@ Your segments and cuts are saved in `Documents/One Take/Sessions`, one file per 
 
 Press **Record** in the toolbar (Ctrl+R) to record a new WAV instead of opening one.
 
-![Recording in progress: two pieces already marked and named, the red live point at 1:30, the input meter and the Stop button in the toolbar](docs/screenshots/recording.png)
+![Recording in progress: two pieces already marked and named, the red live point at 1:49, the recording time, the input meter and the Stop button in the toolbar](docs/screenshots/recording.png)
 
 - The dialog opens the input straight away, so you can check the level before starting. A Scarlett is chosen by default (afterwards, the input you used last). Inputs 1 and 2 are recorded as 24-bit stereo at the interface's sample rate; nothing is played back on the speakers while recording.
 - Choose the folder and the file name. The name starts with today's date (`1025_…`), so folder rules can fill in `{date}`.
