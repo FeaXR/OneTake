@@ -2,7 +2,8 @@ import { comboFromEvent, DEFAULT_SHORTCUTS, formatCombo, normalizeCombo, type Co
 import { h } from './dom.ts';
 import { t, type MessageKey } from '../shared/i18n/index.ts';
 
-const GROUPS: [MessageKey, string[]][] = [
+/** Commands by area, for the shortcut editor and the shortcuts overview. */
+export const GROUPS: [MessageKey, string[]][] = [
   ['sc.group.file', ['file']],
   ['sc.group.playback', ['play']],
   ['sc.group.playhead', ['playhead']],

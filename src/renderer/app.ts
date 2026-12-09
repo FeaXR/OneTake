@@ -1,13 +1,13 @@
 import { formatNumber, getLanguage, LANGUAGES, resolveLanguage, t, translateCodes, type LanguageSetting, type MessageKey } from '../shared/i18n/index.ts';
-import { amPmTextFor, highestNumber, recordingDate, ruleFor, ruleOwning, trimDir, usesToken, type FolderRule } from '../shared/naming.ts';
+import { amPmTextFor, expandTemplate, formatDate, highestNumber, recordingDate, ruleFor, ruleOwning, trimDir, usesToken, type FolderRule } from '../shared/naming.ts';
 import { importSettings, readSettingsFile, settingsFile, SETTINGS_PARTS, type SettingsFile, type SettingsPart } from '../shared/settings.ts';
 import { recordingStart } from '../shared/subfolders.ts';
 import { formatPeak, MIN_PEAK_PERCENT, MP3_BITRATES, NO_NORMALIZE, peakFromPercent, presetChoices } from '../shared/presets.ts';
 import { formatTime } from '../shared/time.ts';
 import { FADE_CURVES, FADE_MARKER_STYLES, THEMES, ACCENTS, type AccentSetting, type ThemeSetting, type Bitrate, type ExportProgress, type FadeCurve, type FadeMarkerStyle, type PeakTarget, type Project, type Segment, type Settings, type UpdateState, segmentFolder } from '../shared/types.ts';
 import { onlyStillRecording, outputFilename } from '../shared/validate.ts';
-import { CommandRegistry, Keymap, overridesFrom } from './commands.ts';
-import { ShortcutEditor } from './shortcut-editor.ts';
+import { CommandRegistry, formatCombo, Keymap, overridesFrom } from './commands.ts';
+import { GROUPS, ShortcutEditor } from './shortcut-editor.ts';
 import { chooseDestinations, type RuleNaming } from './destinations.ts';
 import { announce, choose, closeContextMenu, firstFocusable, modalOpen, openModal, showContextMenu, showLoading, toast, type ModalHandle } from './dialogs.ts';
 import { h, pathText } from './dom.ts';
@@ -298,6 +298,7 @@ export class App {
         },
       },
       { id: 'app.settings', label: t('cmd.app.settings'), run: () => this.openSettings() },
+      { id: 'app.shortcuts', label: t('cmd.app.shortcuts'), run: () => this.showShortcuts() },
       { id: 'app.newWindow', label: t('cmd.app.newWindow'), run: () => window.studio.newWindow() },
       { id: 'app.devtools', label: t('cmd.app.devtools'), run: () => window.studio.toggleDevTools() },
     );
@@ -1116,8 +1117,12 @@ export class App {
       ]],
       ['folders', t('settings.page.folders'), [
         card(t('settings.naming'),
-          h('div', { class: 'form-note', html: t('settings.naming.note') }),
-          h('div', { class: 'form-note', html: t('settings.subfolder.note', { field: `{${t('settings.subfolder.field')}}` }) }),
+          // The full reference stays one click away; the parts can also be clicked in each rule.
+          h('details', { class: 'naming-help' },
+            h('summary', {}, t('settings.naming.help')),
+            h('div', { class: 'form-note', html: t('settings.naming.note') }),
+            h('div', { class: 'form-note', html: t('settings.subfolder.note', { field: `{${t('settings.subfolder.field')}}` }) }),
+          ),
           rulesEditor.el,
         ),
       ]],
@@ -1168,6 +1173,38 @@ export class App {
           await this.afterSettingsSaved();
         },
       }, t('btn.save')),
+    );
+  }
+
+  /**
+   * The shortcuts overview (?): what the two lanes are for, then every command with its keys
+   * as they are set now. Changing them is one click away, in Settings.
+   */
+  private showShortcuts(): void {
+    const m = openModal(t('help.title'), { wide: true, className: 'shortcuts-modal' });
+    const table = h('table', { class: 'shortcut-table help-table' });
+    for (const [title, prefixes] of GROUPS) {
+      const cmds = this.commands.all().filter((c) => prefixes.includes(c.id.split('.')[0]));
+      if (!cmds.length) continue;
+      table.append(h('tr', { class: 'sc-group' }, h('th', { colSpan: 2, scope: 'colgroup' }, t(title))));
+      for (const cmd of cmds) {
+        const combos = this.keymap.bindings(cmd.id);
+        table.append(h('tr', {},
+          h('td', {}, cmd.label),
+          h('td', { class: 'sc-keys' }, ...(combos.length ? combos.map((c) => h('kbd', {}, formatCombo(c))) : [h('span', { class: 'sc-none' }, t('sc.none'))])),
+        ));
+      }
+    }
+    m.body.append(h('p', { class: 'form-note help-lanes' }, t('help.lanes')), table);
+    m.foot.append(
+      h('button', {
+        onclick: () => {
+          m.close();
+          this.settingsPage = 'shortcuts';
+          this.openSettings();
+        },
+      }, t('help.edit')),
+      h('button', { class: 'primary', onclick: () => m.close() }, t('btn.close')),
     );
   }
 
@@ -1331,70 +1368,112 @@ export class App {
     const render = () => {
       list.replaceChildren(
         ...rules.map((rule, i) => {
+          const uid = `rule-${rule.id}`;
+          // An example of the names this rule makes, so the parts can be tried out right here.
+          const preview = h('div', { class: 'naming-preview', 'aria-live': 'polite' });
+          const showPreview = () => {
+            const now = new Date();
+            const wavDate = this.editor.wavPath ? recordingDate(this.editor.wavPath, now.getTime()) : null;
+            const date = formatDate(wavDate ?? { year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate() });
+            const startText = expandTemplate(rule.template, { number: 2, order: 1, date, type: rule.types[0] ?? '', ampm: rule.am || 'AM' });
+            preview.textContent = t('settings.naming.preview', { name: `${startText}${t('settings.naming.exampleName')}.mp3` });
+          };
           const template = h('input', {
-            type: 'text', class: 'naming-template', value: rule.template, placeholder: '{nn}_{type}_',
+            type: 'text', id: `${uid}-template`, class: 'naming-template', value: rule.template, placeholder: '{nn}_{type}_',
             spellcheck: false, title: t('settings.naming.template'),
-            oninput: () => (rule.template = template.value),
-          });
-          const types = h('input', {
-            type: 'text', class: 'naming-types', value: rule.types.join(', '), placeholder: t('settings.naming.types'),
-            spellcheck: false, title: t('settings.naming.types'),
-            onchange: () => {
-              rule.types = [...new Set(types.value.split(',').map((v) => v.trim()).filter(Boolean))];
-              types.value = rule.types.join(', ');
+            oninput: () => {
+              rule.template = template.value;
+              showPreview();
             },
           });
-          const option = <T extends number>(values: [T, string][], value: T | undefined, set: (v: T | undefined) => void) => {
-            const sel = h('select', { onchange: () => set(sel.value === '' ? undefined : (Number(sel.value) as T)) });
+          // Click a part to put it where the cursor is in the name start.
+          const chips = h('div', { class: 'token-chips' },
+            ...(['nn', 'n', 'date', 'type', 'ampm'] as const).map((token) => h('button', {
+              class: 'token-chip',
+              title: t(`token.${token}`),
+              onclick: () => {
+                const at = template.selectionStart ?? template.value.length;
+                const end = template.selectionEnd ?? at;
+                const text = `{${token}}`;
+                template.value = template.value.slice(0, at) + text + template.value.slice(end);
+                rule.template = template.value;
+                template.focus();
+                template.setSelectionRange(at + text.length, at + text.length);
+                showPreview();
+              },
+            }, `{${token}}`)),
+          );
+          const types = h('input', {
+            type: 'text', id: `${uid}-types`, class: 'naming-types', value: rule.types.join(', '), placeholder: 'SH, HSZ',
+            spellcheck: false, title: t('settings.naming.types'),
+            oninput: () => {
+              rule.types = [...new Set(types.value.split(',').map((v) => v.trim()).filter(Boolean))];
+              showPreview();
+            },
+            onchange: () => (types.value = rule.types.join(', ')),
+          });
+          const option = <T extends number>(id: string, values: [T, string][], value: T | undefined, set: (v: T | undefined) => void) => {
+            const sel = h('select', { id, onchange: () => set(sel.value === '' ? undefined : (Number(sel.value) as T)) });
             sel.append(h('option', { value: '', selected: value === undefined }, t('settings.rule.notSet')));
             for (const [v, label] of values) sel.append(h('option', { value: String(v), selected: v === value }, label));
             return sel;
           };
-          const options = h('div', { class: 'naming-rule-options' },
-            t('settings.rule.peak'),
-            option<PeakTarget>(presetChoices(s.peakPresets, rule.peakTarget).map((v) => [v, formatPeak(v)]), rule.peakTarget, (v) => {
-              if (v === undefined) delete rule.peakTarget;
-              else rule.peakTarget = v;
-            }),
-            t('settings.rule.bitrate'),
-            option<Bitrate>(presetChoices(s.bitratePresets, rule.bitrate).map((v) => [v, `${v} kbps`]), rule.bitrate, (v) => {
-              if (v === undefined) delete rule.bitrate;
-              else rule.bitrate = v;
-            }),
-          );
-          const text = (value: string | undefined, placeholder: string, title: string, set: (v: string) => void, cls = '') => {
-            const input = h('input', { type: 'text', class: cls, value: value ?? '', placeholder, title, spellcheck: false, oninput: () => set(input.value) });
+          const text = (id: string, value: string | undefined, placeholder: string, title: string, set: (v: string) => void, cls = '') => {
+            const input = h('input', { type: 'text', id, class: cls, value: value ?? '', placeholder, title, 'aria-label': title, spellcheck: false, oninput: () => set(input.value) });
             return input;
           };
           const field = `{${t('settings.subfolder.field')}}`;
-          const subfolder = h('div', { class: 'naming-rule-options' },
-            t('settings.subfolder'),
-            text(rule.subfolder, `{date}_{ampm}_${field}`, t('settings.subfolder.template', { field }), (v) => (rule.subfolder = v), 'naming-subfolder'),
-            text(rule.am, 'AM', t('settings.subfolder.am'), (v) => (rule.am = v), 'naming-ampm'),
-            text(rule.pm, 'PM', t('settings.subfolder.pm'), (v) => (rule.pm = v), 'naming-ampm'),
-          );
-          return h('div', { class: 'naming-rule-wrap' }, h('div', { class: 'naming-rule' },
-            h('div', { class: 'folder-path', title: rule.folder }, pathText(rule.folder)),
-            h('button', {
-              class: 'icon', html: icons.folder, title: t('settings.naming.folder.tip'),
-              onclick: async () => {
-                const dir = await window.studio.pickFolder(rule.folder);
-                if (dir) {
-                  rule.folder = dir;
+          const label = (forId: string, textValue: string) => h('label', { for: forId }, textValue);
+          showPreview();
+          return h('div', { class: 'naming-rule-wrap' },
+            h('div', { class: 'naming-rule' },
+              h('div', { class: 'folder-path', title: rule.folder }, pathText(rule.folder)),
+              h('button', {
+                class: 'icon', html: icons.folder, title: t('settings.naming.folder.tip'), 'aria-label': t('settings.naming.folder.tip'),
+                onclick: async () => {
+                  const dir = await window.studio.pickFolder(rule.folder);
+                  if (dir) {
+                    rule.folder = dir;
+                    render();
+                  }
+                },
+              }),
+              h('button', {
+                class: 'icon danger', html: icons.trash, title: t('settings.naming.remove.tip'), 'aria-label': t('settings.naming.remove.tip'),
+                onclick: () => {
+                  rules.splice(i, 1);
                   render();
-                }
-              },
-            }),
-            template,
-            types,
-            h('button', {
-              class: 'icon danger', html: icons.trash, title: t('settings.naming.remove.tip'),
-              onclick: () => {
-                rules.splice(i, 1);
-                render();
-              },
-            }),
-          ), options, subfolder);
+                },
+              }),
+            ),
+            h('div', { class: 'rule-grid' },
+              label(`${uid}-template`, t('settings.rule.template')),
+              h('div', { class: 'rule-field' }, template, chips, preview),
+              label(`${uid}-types`, t('settings.rule.types')),
+              h('div', { class: 'rule-field' }, types),
+              label(`${uid}-peak`, t('settings.rule.peak')),
+              h('div', { class: 'inline' },
+                option<PeakTarget>(`${uid}-peak`, presetChoices(s.peakPresets, rule.peakTarget).map((v) => [v, formatPeak(v)]), rule.peakTarget, (v) => {
+                  if (v === undefined) delete rule.peakTarget;
+                  else rule.peakTarget = v;
+                }),
+                label(`${uid}-bitrate`, t('settings.rule.bitrate')),
+                option<Bitrate>(`${uid}-bitrate`, presetChoices(s.bitratePresets, rule.bitrate).map((v) => [v, `${v} kbps`]), rule.bitrate, (v) => {
+                  if (v === undefined) delete rule.bitrate;
+                  else rule.bitrate = v;
+                }),
+              ),
+              label(`${uid}-subfolder`, t('settings.subfolder')),
+              h('div', { class: 'inline' },
+                text(`${uid}-subfolder`, rule.subfolder, `{date}_{ampm}_${field}`, t('settings.subfolder.template', { field }), (v) => (rule.subfolder = v), 'naming-subfolder'),
+                text(`${uid}-am`, rule.am, 'AM', t('settings.subfolder.am'), (v) => {
+                  rule.am = v;
+                  showPreview();
+                }, 'naming-ampm'),
+                text(`${uid}-pm`, rule.pm, 'PM', t('settings.subfolder.pm'), (v) => (rule.pm = v), 'naming-ampm'),
+              ),
+            ),
+          );
         }),
       );
       if (!rules.length) list.append(h('div', { class: 'form-note' }, t('settings.naming.empty')));
@@ -1477,6 +1556,7 @@ export class App {
       ),
       h('div', { class: 'tb-end' },
         this.clock,
+        btn('app.shortcuts', icons.keyboard, null, t('tb.shortcuts.tip')),
         btn('app.settings', icons.settings, null, t('tb.settings.tip')),
       ),
     );

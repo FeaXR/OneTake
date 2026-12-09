@@ -502,12 +502,15 @@ export class OutputPanel {
       dirs.join('\n'),
       JSON.stringify(ed.project.numberStarts),
       ed.settings.folderRules.map((r) => `${r.folder}|${r.template}|${r.subfolder ?? ''}`).join('\n'),
+      ed.info ? 'open' : 'none',
     ].join('\0');
     if (key === this.foldersKey) return;
     this.foldersKey = key;
     const line = (i: number) => {
       const dir = dirs[i] ?? null;
-      const path = h('div', { class: `folder-path${dir ? '' : ' missing'}`, title: dir ?? '' }, dir ? pathText(dir) : t('panel.noFolder'));
+      // Without a WAV open nothing is wrong yet, so a missing folder is not shown as a warning.
+      const missing = !dir && !!this.editor.info;
+      const path = h('div', { class: `folder-path${missing ? ' missing' : ''}`, title: dir ?? '' }, dir ? pathText(dir) : t('panel.noFolder'));
       return h('div', { class: 'folder-row' },
         dirs.length > 1 ? h('span', { class: 'folder-tag' }, i === 0 ? t('panel.default') : `${i + 1}`) : null,
         path,
