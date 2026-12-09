@@ -34,6 +34,7 @@ export class Meter {
     const now = performance.now();
     const fall = this.last ? ((now - this.last) / 1000) * FALL_DB_PER_SEC : Infinity;
     this.last = now;
+    this.el.classList.remove('idle');
     peaks.slice(0, 2).forEach((peak, c) => {
       const db = peak > 0 ? Math.max(FLOOR_DB, 20 * Math.log10(peak)) : FLOOR_DB;
       this.shown[c] = Math.max(db, this.shown[c] - fall);
@@ -52,5 +53,7 @@ export class Meter {
     this.last = 0;
     for (const c of this.covers) c.style.width = '100%';
     this.clearClip();
+    // Until the first level arrives there is nothing to show a clip light for.
+    this.el.classList.add('idle');
   }
 }

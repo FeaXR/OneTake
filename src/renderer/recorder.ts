@@ -14,9 +14,23 @@ export interface InputDevice {
  * Audio inputs, the preferred one first: the last one used, else a Scarlett, else the system
  * default. Names are only shown once the app may use an input, so access is asked for first.
  */
+/** Audio inputs may not be used: says what to change, in the desktop app or in the browser. */
+export class InputsBlockedError extends Error {}
+
+const IN_BROWSER = !/Electron/.test(navigator.userAgent);
+
 export async function listInputs(lastLabel: string): Promise<InputDevice[]> {
-  if (!(await window.studio.allowMicrophone())) throw new Error(t('dlg.rec.micDenied'));
-  const probe = await navigator.mediaDevices.getUserMedia({ audio: true });
+  if (!(await window.studio.allowMicrophone())) throw new InputsBlockedError(t('dlg.rec.micDenied'));
+  let probe: MediaStream;
+  try {
+    probe = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (err) {
+    // NotAllowedError: the person (or the system) said no. The browser remembers it for the page.
+    if (err instanceof DOMException && (err.name === 'NotAllowedError' || err.name === 'SecurityError')) {
+      throw new InputsBlockedError(IN_BROWSER ? t('dlg.rec.micBlocked') : t('dlg.rec.micDenied'));
+    }
+    throw err;
+  }
   probe.getTracks().forEach((t) => t.stop());
   const inputs = (await navigator.mediaDevices.enumerateDevices())
     .filter((d) => d.kind === 'audioinput')

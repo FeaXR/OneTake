@@ -9,7 +9,7 @@ import { h, pathText } from './dom.ts';
 import type { Editor } from './editor.ts';
 import { Meter } from './meter.ts';
 import { PeakPyramid } from './peaks.ts';
-import { InputCapture, listInputs } from './recorder.ts';
+import { InputCapture, InputsBlockedError, listInputs } from './recorder.ts';
 
 /** Longest wait for the last samples when stopping. */
 const FLUSH_TIMEOUT_MS = 1000;
@@ -197,21 +197,31 @@ export class RecordingController {
       ),
       error,
     );
-    m.foot.append(h('button', { onclick: () => m.close() }, t('btn.cancel')), startBtn);
+    // Shown when the inputs could not be listed (no permission, nothing plugged in), to look again.
+    const retryBtn = h('button', { hidden: true, onclick: () => void loadInputs() }, t('btn.tryAgain'));
+    m.foot.append(h('button', { onclick: () => m.close() }, t('btn.cancel')), retryBtn, startBtn);
     queueMicrotask(() => {
       name.focus();
       name.setSelectionRange(name.value.length, name.value.length);
     });
 
-    try {
-      const inputs = await listInputs(settings.recordInput);
-      if (!inputs.length) throw new Error(t('dlg.rec.noInputs'));
-      for (const d of inputs) input.append(h('option', { value: d.id }, d.label));
-      input.value = inputs[0].id;
-      await useInput(inputs[0].id);
-    } catch (err) {
-      error.textContent = t('dlg.rec.openFailed', { error: errorText(err) });
-    }
+    const loadInputs = async () => {
+      retryBtn.hidden = true;
+      error.textContent = '';
+      input.replaceChildren(h('option', { value: '', disabled: true, selected: true }, t('dlg.rec.lookingForInputs')));
+      try {
+        const inputs = await listInputs(settings.recordInput);
+        if (!inputs.length) throw new InputsBlockedError(t('dlg.rec.noInputs'));
+        input.replaceChildren(...inputs.map((d) => h('option', { value: d.id }, d.label)));
+        input.value = inputs[0].id;
+        await useInput(inputs[0].id);
+      } catch (err) {
+        input.replaceChildren(h('option', { value: '', disabled: true, selected: true }, t('dlg.rec.noInputOption')));
+        error.textContent = err instanceof InputsBlockedError ? err.message : t('dlg.rec.openFailed', { error: errorText(err) });
+        retryBtn.hidden = false;
+      }
+    };
+    await loadInputs();
   }
 
   /** Switching input in the dialog reopens it; the meter shows the new one. */

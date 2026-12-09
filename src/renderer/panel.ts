@@ -68,6 +68,12 @@ export class OutputPanel {
   private readonly cutsList = h('div', { class: 'cuts-list' });
   private readonly exportBtn: HTMLButtonElement;
   private readonly exportNote = h('span', { class: 'form-note' });
+  /**
+   * Set when Export found files to fix. Until then a file that has no name yet is a normal step
+   * while marking (shown calmly as "no name yet"); after that it is shown as an error like the
+   * rest, until every file has a name again.
+   */
+  private strict = false;
 
   constructor(root: HTMLElement, editor: Editor, actions: PanelActions) {
     this.editor = editor;
@@ -95,6 +101,12 @@ export class OutputPanel {
     }
   }
 
+  /** Shows every problem as an error, missing names included: called when Export finds some. */
+  showAllIssues(): void {
+    this.strict = true;
+    this.update();
+  }
+
   focusName(id: string): void {
     this.update();
     const row = this.rows.get(id);
@@ -107,7 +119,7 @@ export class OutputPanel {
   private update(scrollToSelection = false): void {
     const ed = this.editor;
     const segments = ed.sortedSegments();
-    const issues = ed.validate(segments);
+    const issues = this.shownIssues(ed.validate(segments));
 
     this.countEl.textContent = segments.length ? `(${segments.length})` : '';
     this.emptyEl.style.display = segments.length ? 'none' : '';
@@ -137,9 +149,13 @@ export class OutputPanel {
 
     // Segments still being recorded are not something to fix; export just leaves them out.
     const errorCount = [...issues.values()].filter((v) => v.errors.length && !onlyStillRecording(v)).length;
+    const unnamedCount = [...issues.values()].filter((v) => v.unnamed).length;
     this.exportBtn.disabled = !ed.info || segments.length === 0;
-    this.exportNote.textContent = errorCount ? t('panel.toFix', { n: errorCount }) : '';
-    this.exportNote.style.color = errorCount ? 'var(--danger)' : '';
+    this.exportNote.replaceChildren(
+      errorCount ? h('span', { class: 'err' }, t('panel.toFix', { n: errorCount })) : '',
+      errorCount && unnamedCount ? ' · ' : '',
+      unnamedCount ? t('panel.unnamed', { n: unnamedCount }) : '',
+    );
 
     this.updateCuts();
 
@@ -306,7 +322,9 @@ export class OutputPanel {
       timesLine,
       // With many presets the buttons on the right move to a line of their own.
       h('div', { class: 'row-line row-options' },
-        peakGroup, bitrateGroup,
+        peakGroup,
+        // The unit is shown once beside the bitrate buttons; screen readers get it from the label.
+        h('span', { class: 'with-unit' }, bitrateGroup, h('span', { class: 'unit', 'aria-hidden': 'true' }, 'kbps')),
         h('div', { class: 'row-actions' },
           iconBtn(icons.playStart, t('panel.playStart.tip'), () => this.actions.playSegmentEdge(id, 'start')),
           iconBtn(icons.playSelection, t('panel.play.tip'), () => this.actions.playRegion('segment', id)),
@@ -321,7 +339,21 @@ export class OutputPanel {
     return { el, index, prefix, name, start, end, dur, titleLine, timesLine, peak, bitrate, peakGroup, bitrateGroup, setChoices, folderLine, folder, folderKey: '', issues };
   }
 
-  private fillRow(row: Row, seg: Segment, i: number, issues: SegmentIssues): void {
+  /**
+   * The problems as the list shows them: before Export has been tried, a missing name is taken
+   * out of the errors and marked `unnamed` instead.
+   */
+  private shownIssues(all: Map<string, SegmentIssues>): Map<string, ShownIssues> {
+    if (this.strict && ![...all.values()].some((v) => v.errors.some((e) => e.key === 'issue.filenameRequired'))) this.strict = false;
+    const out = new Map<string, ShownIssues>();
+    for (const [id, v] of all) {
+      const unnamed = !this.strict && v.errors.some((e) => e.key === 'issue.filenameRequired');
+      out.set(id, { ...v, errors: unnamed ? v.errors.filter((e) => e.key !== 'issue.filenameRequired') : v.errors, unnamed });
+    }
+    return out;
+  }
+
+  private fillRow(row: Row, seg: Segment, i: number, issues: ShownIssues): void {
     const ed = this.editor;
     row.el.style.setProperty('--seg-color', ed.segmentColor(seg.id));
     row.el.classList.toggle('selected', ed.selection?.id === seg.id);
@@ -356,6 +388,7 @@ export class OutputPanel {
     row.bitrateGroup.title = `${t('panel.bitrate.tip')}. ${source(seg.bitrate !== undefined, `${options.bitrateDefault} kbps`)}`;
     this.fillFolder(row, seg);
     row.issues.replaceChildren(
+      ...(issues.unnamed ? [h('div', { class: 'pending' }, t('issue.needsName'))] : []),
       ...issues.errors.map((e) => h('div', { class: 'err' }, t(e.key, e.params))),
       ...issues.warnings.map((w) => h('div', { class: 'warn' }, t(w.key, w.params))),
     );
@@ -551,3 +584,5 @@ function setPressed(b: HTMLElement, on: boolean): void {
   b.classList.toggle('active', on);
   b.setAttribute('aria-pressed', String(on));
 }
+
+type ShownIssues = SegmentIssues & { unnamed: boolean };

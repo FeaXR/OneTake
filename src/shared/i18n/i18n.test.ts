@@ -41,7 +41,7 @@ test('texts with plurals show every value, in every language', () => {
 test('t fills placeholders and plurals', () => {
   setLanguage('en');
   assert.equal(t('status.segment', { n: 3 }), 'Segment #3');
-  assert.equal(t('export.allDone', { count: 1 }), 'All 1 file exported.');
+  assert.equal(t('export.allDone', { count: 1 }), '1 file exported.');
   assert.equal(t('export.allDone', { count: 4 }), 'All 4 files exported.');
   setLanguage('hu');
   assert.equal(t('export.allDone', { count: 4 }), 'Mind a(z) 4 fájl exportálva.');

@@ -218,6 +218,7 @@ button.meter-clip {
   background: var(--bg);
 }
 button.meter-clip.on { color: #fff; background: var(--danger); }
+.meter.idle .meter-clip { visibility: hidden; }
 .rec-name { width: 260px; }
 .rec-length { width: 140px; }
 .form-note.err { color: var(--danger); min-height: 1.2em; }
@@ -356,6 +357,8 @@ button.meter-clip.on { color: #fff; background: var(--danger); }
 .row.has-error { border-color: var(--row-error); border-left-color: var(--seg-color); }
 .row-line { display: flex; align-items: center; gap: 6px; }
 .row-options { flex-wrap: wrap; row-gap: 4px; }
+.with-unit { display: inline-flex; align-items: center; gap: 4px; }
+.with-unit .unit { font-size: 11px; color: var(--text-dim); }
 .row-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
 .row-index { color: var(--text-dim); font-variant-numeric: tabular-nums; width: 24px; flex: none; }
 .row-ext { color: var(--text-faint); }
@@ -363,6 +366,8 @@ button.meter-clip.on { color: #fff; background: var(--danger); }
 .row-issues { font-size: 12px; line-height: 1.4; }
 .row-issues .err { color: var(--danger); }
 .row-issues .warn { color: var(--warn); }
+.row-issues .pending { color: var(--text-dim); }
+.panel-foot .form-note .err { color: var(--danger); }
 
 input[type='text'], input[type='number'], select {
   font: inherit;

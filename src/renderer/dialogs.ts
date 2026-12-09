@@ -10,6 +10,8 @@ export function modalOpen(): boolean {
 
 export interface ModalHandle {
   close(): void;
+  /** The dialog's title, for a dialog whose state changes (export: running, then done). */
+  heading: HTMLElement;
   body: HTMLElement;
   foot: HTMLElement;
 }
@@ -41,13 +43,14 @@ export function openModal(
   const titleId = `modal-title-${++modalCount}`;
   const body = h('div', { class: 'modal-body' });
   const foot = h('div', { class: 'modal-foot' });
+  const heading = h('h2', { id: titleId }, title);
   const modal = h('div', {
     class: ['modal', opts.wide && 'wide', opts.className].filter(Boolean).join(' '),
     role: 'dialog',
     'aria-modal': 'true',
     'aria-labelledby': titleId,
     tabindex: '-1',
-  }, h('h2', { id: titleId }, title), body, foot);
+  }, heading, body, foot);
   const backdrop = h('div', { class: 'modal-backdrop' }, modal);
   // Focus goes back where it was when the dialog closes, so keyboard users keep their place.
   const opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
@@ -107,7 +110,7 @@ export function openModal(
   queueMicrotask(() => {
     if (!closed && !modal.contains(document.activeElement)) (firstFocusable(body) ?? firstFocusable(foot) ?? modal).focus();
   });
-  return { close, body, foot };
+  return { close, heading, body, foot };
 }
 
 /** True if `el` lies under a dialog that is still open. */

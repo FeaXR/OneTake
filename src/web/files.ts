@@ -59,7 +59,11 @@ export function browse(mode: Mode, start: string | null): Promise<string | null>
         else list.append(h('a', { class: 'file-row', href: `api/download?path=${encodeURIComponent(path)}`, download: f.name },
           h('span', {}, f.name), h('span', { class: 'form-note' }, sizeText(f.size))));
       }
-      if (!c.folders.length && !files.length) list.append(h('div', { class: 'form-note' }, t('web.empty')));
+      if (!c.folders.length && !files.length) {
+        // Files are left out when choosing a folder or a WAV, so the folder may not be empty.
+        const note = !c.files.length ? t('web.empty') : mode === 'folder' ? t('web.noSubfolders') : t('web.noWavs');
+        list.append(h('div', { class: 'form-note' }, note));
+      }
     }
 
     newRow.addEventListener('submit', (e) => {

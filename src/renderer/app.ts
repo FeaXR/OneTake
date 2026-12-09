@@ -849,6 +849,7 @@ export class App {
     if (firstBad) {
       const count = segments.filter((s) => issues.get(s.id)!.errors.length).length;
       toast(t('toast.needsFixing', { count }), 'error');
+      this.panel.showAllIssues();
       ed.select({ kind: 'segment', id: firstBad.id });
       this.panel.focusName(firstBad.id);
       return;
@@ -928,6 +929,7 @@ export class App {
       });
       cancelBtn.remove();
       const count = result.written.length;
+      modal.heading.textContent = result.ok ? t('export.doneTitle') : t('export.stoppedTitle');
       if (result.ok) {
         modal.body.prepend(h('div', { style: { color: 'var(--ok)', fontWeight: '600' } }, t('export.allDone', { count })));
         // Always saved, so the numbers found for the folders stay with what was exported.
