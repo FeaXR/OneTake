@@ -118,7 +118,7 @@ Builds of every commit are also available from the [Actions page](https://github
 4. **Mark cuts.**
    - Mouse: drag in the **bottom lane**, or use the **Cut** tool.
    - Keyboard: press **X** where the noise starts and **X** again where it ends.
-5. **Export all** with Ctrl+E. Files go to the folder shown at the top of the list, which defaults to the WAV's folder. To send some files elsewhere, use **+ Add folder**: each file then gets a folder picker, and the first folder stays the default. **+ Add folder** and each folder's folder button offer your rule folders first (asking for the folder inside one, as when a WAV is opened), then **Other folder…**. A folder can be removed even when it is the only one; exporting then asks again.
+5. **Export all** with Ctrl+E. Files go to the folder shown at the top of the list, which defaults to the WAV's folder. To send some files elsewhere, use **+ Add folder**: each file then gets a folder picker, and the first folder stays the default. **+ Add folder** and each folder's folder button offer your rule folders first (asking for the folder inside one, as when a WAV is opened), then **Other folder…**. A folder can be removed even when it is the only one; exporting then asks again. If some files already exist, One Take asks first: **Cancel** has the focus, **Export only the new files** skips the existing ones, and **Overwrite** replaces them.
 
 Your segments and cuts are saved in `Documents/One Take/Sessions`, one file per WAV (Ctrl+S). The session is tied to the WAV's location, so moving or renaming the WAV starts a new one. Sessions saved next to the WAV by older versions (`<file>.wav.sae.json`) still open. They're also saved after every successful export, and they load again when you reopen the WAV.
 
@@ -243,6 +243,9 @@ These are the defaults. You can change any of them in **Settings → Keyboard sh
 | C | Center the view on the playhead |
 | Page Up / Page Down | Scroll one screen left / right |
 | ↑ / ↓, Tab / Shift+Tab | Previous / next segment |
+| Enter / F2 | Rename the selected segment (puts the cursor in its name) |
+| F6 / Shift+F6 | Move between the waveform, the toolbar and the file list |
+| ? | Show all keyboard shortcuts |
 | + / − / F / Z | Zoom in / out / whole file / selection |
 | 1 / 2 / 3 | Select / Segment / Cut tool |
 | K | Skip cuts while playing (on by default) |
@@ -260,15 +263,15 @@ Settings are split into pages: **Interface**, **Fades & export**, **Folders**, *
 
 - **Language:** English, Deutsch (German), Español (Spanish), Français (French), Magyar (Hungarian) or Српски (Serbian, in Cyrillic). "System language" follows your operating system. Switching reloads the window; your open file and unsaved edits are kept, but undo history starts fresh.
 - **Theme:** dark, light, or **System** (the default), which follows your operating system's light or dark mode, also when it changes while the app is open. A choice shows at once; **Cancel** goes back to the saved theme.
-- **Accent color:** the color of buttons, selections and highlights: blue (the default), teal, green, purple, pink, orange or red, each a little darker in the light theme, or any color of your own with **Custom**. Text on accent-colored buttons turns dark when the color is light.
+- **Accent color:** the color of buttons, selections and highlights: blue (the default), teal, green, purple, pink, orange or red, each a little darker in the light theme, or any color of your own with **Custom**. Text on accent-colored buttons is white or dark, whichever reads better, and accent-colored text is shaded just enough to stay readable.
 - **Fade-in / fade-out:** length and curve. The defaults are 0.5 s linear in and 2 s exponential out.
-- **"100%" peak level:** 0 dBFS by default. MP3 encoding can overshoot by a fraction of a dB, so −0.3 to −1 dBFS is safer if you want to avoid any clipping.
+- **"100%" peak level:** −1 dBFS by default, because MP3 encoding can overshoot by a fraction of a dB. Settings saved by versions before 2.5.0 keep their value (0 dBFS before); set it here to change it.
 - **Crossfade at cuts:** 10 ms by default.
 - **File list:** show each file's start and end time for typing exact times (hidden by default; the edges can always be dragged on the timeline).
 - **Fade boundary line:** dotted, dashed or dash-dotted marker where a fade reaches full volume.
-- **Folder rules:** for a folder and its subfolders, the start of filenames (`{nn}`, `{n}`, `{date}`, `{type}`, `{ampm}`), the `{type}` options, and default volume and bitrate. The deepest matching rule wins; a setting a rule leaves unset comes from a parent folder's rule.
+- **Folder rules:** for a folder and its subfolders, the start of filenames (`{nn}`, `{n}`, `{date}`, `{type}`, `{ampm}`; click a part to insert it, and an example name shows the result), the `{type}` options, and default volume and bitrate. The deepest matching rule wins; a setting a rule leaves unset comes from a parent folder's rule.
 - **Folder for each recording:** a rule can also name a folder made inside it for every recording, such as `{date}_{ampm}_{Venue}`. Parts: `{date}` (261030), `{year}`, `{yy}`, `{month}`, `{day}`, `{weekday}`, `{time}` (1905), `{hour}`, `{hour12}`, `{minute}`, and `{ampm}` with your own text for before and after noon (the same texts are used for `{ampm}` in file names). Any other name in braces, like `{Venue}`, is a field you fill in. When you open a WAV that has no session yet, One Take asks which rule folders its files go to. For each one you can make a new folder (the recording's start time comes from the file and can be corrected), reuse an earlier one, or put the files straight into the rule's folder. **No folder** keeps them next to the WAV. A new folder is created when the first file is exported into it. Later, the settings button next to a rule folder in the folder list opens the same choices again: another folder inside the rule's folder, its fields, and before/after noon (which `{ampm}` in file names uses too).
-- **Volume and bitrate presets:** the buttons each file offers. Volume is 1–100% or **Off** (no maximization: the level stays as recorded); bitrates are the ones an MP3 can have.
+- **Volume and bitrate presets:** the buttons each file offers. Volume is 1–100% or **Original** (no maximization: the level stays as recorded); bitrates are the ones an MP3 can have.
 - **Files use:** the peak target and bitrate for files that no folder rule covers.
 - **Updates:** look for a new version when the app starts, or check now (see [Updates](#updates)).
 - **Settings file:** **Export settings…** saves the parts you tick (language, theme, file list, fades, folder rules, export options, last recording, updates, keyboard shortcuts) to a JSON file, and **Import settings…** loads them on another computer or from a backup. On import you choose which parts to replace; parts the file does not have are greyed out, and everything you leave unticked stays as it is.
