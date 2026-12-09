@@ -214,9 +214,9 @@ export class OutputPanel {
 
     // Choosing the folder's default clears the file's own choice, so it follows the folder again.
     const peak = new Map<PeakTarget, HTMLButtonElement>();
-    const peakGroup = h('div', { class: 'segmented' });
+    const peakGroup = h('div', { class: 'segmented', role: 'group', 'aria-label': t('a11y.peakGroup') });
     const bitrate = new Map<Bitrate, HTMLButtonElement>();
-    const bitrateGroup = h('div', { class: 'segmented' });
+    const bitrateGroup = h('div', { class: 'segmented', role: 'group', 'aria-label': t('a11y.bitrateGroup') });
     let choicesKey = '';
     const setChoices = (peaks: PeakTarget[], bitrates: Bitrate[]) => {
       const key = `${peaks.join()}|${bitrates.join()}`;
@@ -346,8 +346,8 @@ export class OutputPanel {
       presetChoices(ed.settings.peakPresets, options.peakTarget, options.peakDefault),
       presetChoices(ed.settings.bitratePresets, options.bitrate, options.bitrateDefault),
     );
-    for (const [v, b] of row.peak) b.classList.toggle('active', options.peakTarget === v);
-    for (const [v, b] of row.bitrate) b.classList.toggle('active', options.bitrate === v);
+    for (const [v, b] of row.peak) setPressed(b, options.peakTarget === v);
+    for (const [v, b] of row.bitrate) setPressed(b, options.bitrate === v);
     // Marked when the file differs from its folder, so overrides stand out.
     const source = (own: boolean, folderValue: string) => (own ? t('panel.option.own', { value: folderValue }) : t('panel.option.folder'));
     row.peakGroup.classList.toggle('override', seg.peakTarget !== undefined);
@@ -544,4 +544,10 @@ export class OutputPanel {
       ),
     );
   }
+}
+
+/** Shows a toggle button as on or off, for the eye and for screen readers. */
+function setPressed(b: HTMLElement, on: boolean): void {
+  b.classList.toggle('active', on);
+  b.setAttribute('aria-pressed', String(on));
 }

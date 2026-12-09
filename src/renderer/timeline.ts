@@ -433,12 +433,12 @@ export class Timeline {
         { label: tr('ctx.playheadToStart'), key: key('playhead.selectionStart'), run: () => this.player.seek(r.start) },
         { label: tr('ctx.playheadToEnd'), key: key('playhead.selectionEnd'), run: () => this.player.seek(r.end) },
         { separator: true, label: '' },
-        { label: tr('ctx.setStart'), run: () => this.setEdgeAt(sel, 'start', ed.playhead) },
-        { label: tr('ctx.setEnd'), run: () => this.setEdgeAt(sel, 'end', ed.playhead) },
+        { label: tr('ctx.setStart'), key: key('edit.setStart'), run: () => this.setEdgeAt(sel, 'start', ed.playhead) },
+        { label: tr('ctx.setEnd'), key: key('edit.setEnd'), run: () => this.setEdgeAt(sel, 'end', ed.playhead) },
         { separator: true, label: '' },
       );
       if (hit.kind === 'segment') {
-        items.push({ label: tr('ctx.rename'), run: () => this.host.focusSegmentName(hit.id) });
+        items.push({ label: tr('ctx.rename'), key: key('edit.rename'), run: () => this.host.focusSegmentName(hit.id) });
         items.push({ label: tr('ctx.toCut'), run: () => this.convert(sel) });
       } else {
         items.push({ label: tr('ctx.toSegment'), run: () => this.convert(sel) });

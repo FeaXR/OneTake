@@ -9,7 +9,7 @@ import { onlyStillRecording, outputFilename } from '../shared/validate.ts';
 import { CommandRegistry, Keymap, overridesFrom } from './commands.ts';
 import { ShortcutEditor } from './shortcut-editor.ts';
 import { chooseDestinations, type RuleNaming } from './destinations.ts';
-import { choose, closeContextMenu, modalOpen, openModal, showContextMenu, showLoading, toast, type ModalHandle } from './dialogs.ts';
+import { announce, choose, closeContextMenu, firstFocusable, modalOpen, openModal, showContextMenu, showLoading, toast, type ModalHandle } from './dialogs.ts';
 import { h, pathText } from './dom.ts';
 import { clamp, Editor, MIN_REGION_SEC, type RegionKind, type Selection, type Tool } from './editor.ts';
 import { icons } from './icons.ts';
@@ -133,6 +133,7 @@ export class App {
 
     this.registerCommands();
     this.buildToolbar();
+    this.labelAreas();
     this.buildStatusbar();
     this.bindGlobalEvents();
     ed.subscribe(() => this.refreshChrome());
@@ -212,6 +213,12 @@ export class App {
           } else ed.select(null);
         },
       },
+      {
+        id: 'edit.rename', label: t('cmd.edit.rename'), enabled: () => !!ed.selectedSegment(),
+        run: () => this.panel.focusName(ed.selectedSegment()!.id),
+      },
+      { id: 'view.focusNext', label: t('cmd.view.focusNext'), run: () => this.cycleFocusArea(1) },
+      { id: 'view.focusPrev', label: t('cmd.view.focusPrev'), run: () => this.cycleFocusArea(-1) },
       { id: 'edit.setStart', label: t('cmd.edit.setStart'), enabled: hasSelection, run: () => this.setEdge('start', ed.playhead) },
       { id: 'edit.setEnd', label: t('cmd.edit.setEnd'), enabled: hasSelection, run: () => this.setEdge('end', ed.playhead) },
       { id: 'tool.select', label: t('cmd.tool.select'), run: () => ed.setTool('select') },
@@ -338,6 +345,7 @@ export class App {
     const ed = this.editor;
     ed.markIn = ed.playhead;
     ed.notify('ui');
+    announce(t('a11y.markIn', { time: spoken(ed.playhead) }));
   }
 
   private markOut(): void {
@@ -355,6 +363,7 @@ export class App {
       ed.commit((p) => p.segments.push(s));
       ed.select({ kind: 'segment', id: s.id });
       toast(t('toast.segmentAdded', { n: ed.segmentNumber(s.id) }));
+      announce(t('a11y.segmentMarked', { n: ed.segmentNumber(s.id), start: spoken(start), end: spoken(end) }));
     } else if (ed.selectedSegment()) {
       this.setEdge('end', ed.playhead);
     } else {
@@ -367,6 +376,7 @@ export class App {
     if (ed.cutMark === null) {
       ed.cutMark = ed.playhead;
       ed.notify('ui');
+      announce(t('a11y.cutStart', { time: spoken(ed.playhead) }));
       return;
     }
     const start = Math.min(ed.cutMark, ed.playhead);
@@ -379,6 +389,7 @@ export class App {
     const c = ed.newCut(start, end);
     ed.commit((p) => p.cuts.push(c));
     ed.select({ kind: 'cut', id: c.id });
+    announce(t('a11y.cutMarked', { start: spoken(start), end: spoken(end) }));
   }
 
   private setEdge(edge: 'start' | 'end', time: number): void {
@@ -406,6 +417,37 @@ export class App {
     const next = list[current === -1 ? (dir === 1 ? 0 : list.length - 1) : (current + dir + list.length) % list.length];
     ed.select({ kind: 'segment', id: next.id });
     if (next.end < ed.view.start || next.start > ed.viewEnd) ed.zoomToRange(next.start, next.end);
+    announce(t('a11y.segmentSelected', {
+      n: ed.segmentNumber(next.id),
+      name: next.filename.trim() || t('a11y.unnamed'),
+      start: spoken(next.start),
+      end: spoken(next.end),
+    }));
+  }
+
+  /**
+   * F6 / Shift+F6: moves keyboard focus between the timeline (where the shortcuts work), the
+   * toolbar and the file list. Areas with nothing to focus are skipped.
+   */
+  private cycleFocusArea(dir: 1 | -1): void {
+    const areas = ['timeline', 'toolbar', 'panel'] as const;
+    const active = document.activeElement;
+    const inArea = areas.findIndex((a) => a !== 'timeline' && active instanceof HTMLElement && !!active.closest(`#${a}`));
+    let i = inArea === -1 ? 0 : inArea;
+    for (let step = 0; step < areas.length; step++) {
+      i = (i + dir + areas.length) % areas.length;
+      const area = areas[i];
+      if (area === 'timeline') {
+        if (active instanceof HTMLElement) active.blur();
+        announce(t('a11y.timeline'));
+        return;
+      }
+      const first = firstFocusable(document.getElementById(area)!);
+      if (first) {
+        first.focus();
+        return;
+      }
+    }
   }
 
   private zoom(factor: number): void {
@@ -951,13 +993,17 @@ export class App {
       return sel;
     };
     const choice = <T extends string | number>(options: [T, string][], value: T, set: (v: T) => void) => {
-      const group = h('div', { class: 'segmented' });
+      const group = h('div', { class: 'segmented', role: 'group' });
       for (const [v, label] of options) {
         const b = h('button', {
           class: v === value ? 'active' : '',
+          'aria-pressed': String(v === value),
           onclick: () => {
             set(v);
-            group.querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
+            group.querySelectorAll('button').forEach((x) => {
+              x.classList.toggle('active', x === b);
+              x.setAttribute('aria-pressed', String(x === b));
+            });
           },
         }, label);
         group.append(b);
@@ -979,10 +1025,26 @@ export class App {
     };
 
     const shortcuts = new ShortcutEditor(this.commands.all(), this.keymap.toRecord());
-    const m = openModal(t('settings.title'), { wide: true, className: 'settings-modal', onClose: () => {
-      shortcuts.dispose();
-      applyTheme(this.editor.settings.theme, this.editor.settings.accent);
-    } });
+    // Esc or a click beside the dialog asks first when something was changed, so a half-written
+    // folder rule is not lost to a stray click.
+    const before = JSON.stringify([s, this.keymap.toRecord()]);
+    const m = openModal(t('settings.title'), {
+      wide: true,
+      className: 'settings-modal',
+      onClose: () => {
+        shortcuts.dispose();
+        applyTheme(this.editor.settings.theme, this.editor.settings.accent);
+      },
+      confirmClose: async () => JSON.stringify([s, shortcuts.result()]) === before || await choose(
+        t('dlg.discardSettings.title'),
+        t('dlg.discardSettings.message'),
+        [
+          { label: t('dlg.discardSettings.keep'), value: 'keep', primary: true },
+          { label: t('dlg.discardSettings.discard'), value: 'discard' },
+        ],
+        'keep',
+      ) === 'discard',
+    });
     const accents = accentPicker(s);
     const card = (title: string, ...content: (HTMLElement | string)[]) =>
       h('section', { class: 'settings-card' }, h('div', { class: 'form-section' }, title), ...content);
@@ -1146,6 +1208,7 @@ export class App {
     }
     m.body.classList.add('settings-body');
     m.body.append(nav, pane);
+    for (const [, , els] of pages) els.forEach(linkLabels);
     show(pages.some(([id]) => id === this.settingsPage) ? this.settingsPage : pages[0][0]);
   }
 
@@ -1348,6 +1411,22 @@ export class App {
 
   // ---------- Chrome: toolbar, status bar, title ----------
 
+  /**
+   * Names the parts of the window for screen readers. The waveforms are drawn on canvases, so
+   * they get a label, and marking and selecting are read out as they happen (see announce()).
+   */
+  private labelAreas(): void {
+    const label = (id: string, text: string, role?: string) => {
+      const el = document.getElementById(id)!;
+      el.setAttribute('aria-label', text);
+      if (role) el.setAttribute('role', role);
+    };
+    label('overview', t('a11y.overview'), 'img');
+    label('timeline', t('a11y.timeline'), 'img');
+    label('toolbar', t('region.toolbar'));
+    label('panel', t('region.panel'));
+  }
+
   private buildToolbar(): void {
     const bar = document.getElementById('toolbar')!;
     const btn = (command: string, icon: string, text: string | null, title: string, active?: () => boolean) => {
@@ -1471,6 +1550,9 @@ export class App {
     for (const b of this.toolbarButtons) {
       b.el.disabled = !this.commands.isEnabled(b.command);
       b.el.classList.toggle('active', b.active?.() ?? false);
+      if (b.active) b.el.setAttribute('aria-pressed', String(b.active()));
+      // Icon-only buttons are named by their tip; buttons with text keep their visible name.
+      if (b.el.classList.contains('icon')) b.el.setAttribute('aria-label', b.el.dataset.title ?? '');
       const key = this.keymap.label(b.command);
       b.el.title = key ? `${b.el.dataset.title} (${key})` : b.el.dataset.title ?? '';
     }
@@ -1536,10 +1618,22 @@ export class App {
       const id = this.keymap.commandFor(e);
       const target = e.target as HTMLElement;
       const typing = target.matches('input, select, textarea');
+      const areaKey = id === 'view.focusNext' || id === 'view.focusPrev';
       if (typing) {
-        // In text fields only app-level Ctrl shortcuts apply; everything else is typing.
-        if (!id || !(e.ctrlKey || e.metaKey) || !['file.save', 'file.export', 'file.open', 'file.openNewWindow', 'app.settings', 'app.newWindow'].includes(id)) return;
-        target.blur();
+        // In text fields only app-level Ctrl shortcuts and moving between areas apply;
+        // everything else is typing.
+        const appKey = (e.ctrlKey || e.metaKey) && !!id && ['file.save', 'file.export', 'file.open', 'file.openNewWindow', 'app.settings', 'app.newWindow'].includes(id);
+        if (!appKey && !areaKey) return;
+        if (!areaKey) target.blur();
+      } else if (focusedControl(target)) {
+        // A button or tab reached with the keyboard (F6) works as usual: Tab moves on, Enter and
+        // Space press it, Esc goes back to the timeline. The other shortcuts still apply.
+        if (e.key === 'Tab' || e.key === 'Enter' || e.key === ' ') return;
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          target.blur();
+          return;
+        }
       }
       if (!id) return;
       e.preventDefault();
@@ -1689,4 +1783,38 @@ function errorText(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
   // Electron prefixes errors thrown in the main process; coded errors become the UI language.
   return translateCodes(msg.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
+}
+
+/** A time for a screen reader: "1:23.4" instead of "1:23.400". */
+function spoken(seconds: number): string {
+  return formatTime(seconds, 1);
+}
+
+/** True for a button, tab or link in the toolbar, file list or status bar that has keyboard focus. */
+function focusedControl(el: HTMLElement): boolean {
+  return el !== document.body
+    && !!el.closest('#toolbar, #panel, #statusbar')
+    && el.matches('button, a[href], summary, [role="tab"], [role="radio"], [tabindex]');
+}
+
+let labelCount = 0;
+/**
+ * Ties each label of a settings form to the control beside it, so screen readers name the
+ * control ("Interface language, English") and a click on the label reaches it.
+ */
+function linkLabels(root: HTMLElement): void {
+  for (const label of root.querySelectorAll<HTMLLabelElement>('.form-grid > label:not([for])')) {
+    const next = label.nextElementSibling;
+    if (!next) continue;
+    const sel = 'input, select, textarea, .segmented, [role="radiogroup"]';
+    const control = next.matches(sel) ? next : next.querySelector(sel);
+    if (!control) continue;
+    if (control.matches('input, select, textarea')) {
+      control.id ||= `field-${++labelCount}`;
+      label.htmlFor = control.id;
+    } else {
+      label.id ||= `label-${++labelCount}`;
+      if (!control.hasAttribute('aria-label')) control.setAttribute('aria-labelledby', label.id);
+    }
+  }
 }
