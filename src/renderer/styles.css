@@ -6,12 +6,17 @@
   --line: #353a43;
   --text: #e3e6eb;
   --text-dim: #9aa1ad;
-  --text-faint: #6b7280;
+  /* Faint text is small (12px); at 4.6:1 on --bg-3 it reads, and its size keeps it below --text-dim. */
+  --text-faint: #8d929d;
   /* --accent and --on-accent (text on it) are set by theme.ts from the Accent color setting. */
   --accent: #4f9cf7;
-  --on-accent: #fff;
+  --on-accent: #0d0f12;
+  /* The accent as text, made readable on --bg-3 (set by theme.ts). */
+  --accent-text: #4f9cf7;
   --accent-dim: color-mix(in srgb, var(--accent) 50%, #17191d);
-  --danger: #ef5b5b;
+  --danger: #f06565;
+  /* Red behind white text (the recording time, the CLIP light): deeper than --danger so white reads. */
+  --danger-fill: #c94040;
   --warn: #e8b04a;
   --ok: #4cc38a;
   /* Colors only the dark theme or only the light theme needs as they are. */
@@ -60,12 +65,14 @@
   --line: #d2d6dd;
   --text: #1c2026;
   --text-dim: #565e6b;
-  --text-faint: #8a919c;
-  --accent: #2b78d8;
+  --text-faint: #636870;
+  --accent: #2a74d2;
+  --accent-text: #2464b4;
   --accent-dim: color-mix(in srgb, var(--accent) 42%, #fff);
-  --danger: #d43f3f;
-  --warn: #b7791f;
-  --ok: #23905d;
+  --danger: #bd3838;
+  --danger-fill: #bd3838;
+  --warn: #8f5e18;
+  --ok: #1d784d;
   --primary-hover: color-mix(in srgb, var(--accent) 85%, #000);
   --danger-bg: #f6d5d5;
   --row-selected: color-mix(in srgb, var(--accent) 15%, #fff);
@@ -170,6 +177,7 @@ button.primary { background: var(--accent); color: var(--on-accent); font-weight
 button.primary:hover:not(:disabled) { background: var(--primary-hover); }
 button.danger:hover:not(:disabled) { background: var(--danger-bg); }
 button.danger:not(.icon) { color: var(--danger); border-color: var(--danger); }
+button.danger:not(.icon):hover:not(:disabled) { color: var(--text); }
 button svg { width: 16px; height: 16px; flex: none; }
 
 .segmented { display: inline-flex; background: var(--bg-3); border-radius: var(--radius); padding: 2px; }
@@ -184,7 +192,7 @@ button svg { width: 16px; height: 16px; flex: none; }
   border-radius: var(--radius);
   min-width: 140px;
   text-align: center;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 /* ---------- Recording ---------- */
@@ -200,7 +208,7 @@ button svg { width: 16px; height: 16px; flex: none; }
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: #fff;
-  background: var(--danger);
+  background: var(--danger-fill);
   border-radius: var(--radius);
   padding: 2px 8px;
 }
@@ -238,7 +246,7 @@ button.meter-clip {
   color: var(--text-faint);
   background: var(--bg);
 }
-button.meter-clip.on { color: #fff; background: var(--danger); }
+button.meter-clip.on { color: #fff; background: var(--danger-fill); }
 .meter.idle .meter-clip { visibility: hidden; }
 .rec-name { width: 260px; }
 .rec-length { width: 140px; }
@@ -526,7 +534,7 @@ input.invalid { border-color: var(--danger); }
 .settings-nav { flex: none; width: 180px; padding: 10px 8px; display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--line); overflow-y: auto; }
 .settings-tab { text-align: left; background: none; border-color: transparent; }
 .settings-tab:hover { background: var(--bg-3); }
-.settings-tab.active { background: var(--bg-3); color: var(--accent); font-weight: 600; }
+.settings-tab.active { background: var(--bg-3); color: var(--accent-text); font-weight: 600; }
 .settings-pane { flex: 1; min-width: 0; padding: 14px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
 @media (max-width: 640px) {
   .settings-body { flex-direction: column; }
@@ -556,7 +564,7 @@ input.invalid { border-color: var(--danger); }
 .sc-key .sc-x { color: var(--text-faint); font-size: 12px; }
 .sc-key:hover kbd { border-color: var(--danger); text-decoration: line-through; }
 .sc-key:hover .sc-x { color: var(--danger); }
-.sc-capture { color: var(--accent); font-style: italic; margin-left: 6px; }
+.sc-capture { color: var(--accent-text); font-style: italic; margin-left: 6px; }
 .sc-none { color: var(--text-faint); font-size: 12px; margin-left: 4px; }
 .sc-actions button.icon { padding: 2px 8px; }
 
@@ -602,7 +610,7 @@ kbd {
 select.preset-input { width: auto; }
 .about { display: flex; flex-direction: column; gap: 4px; }
 .about-links { display: flex; gap: 14px; margin-top: 2px; }
-.about-links a { color: var(--accent); }
+.about-links a { color: var(--accent-text); }
 
 /* ---------- Web builds: file browser ---------- */
 
@@ -630,7 +638,7 @@ select.preset-input { width: auto; }
   cursor: pointer;
 }
 .file-row:hover:not(:disabled) { background: var(--bg-3); }
-.file-row.folder span:first-child { color: var(--accent); }
+.file-row.folder span:first-child { color: var(--accent-text); }
 .file-browser > .form-note { padding: 10px; }
 .folder-row input { flex: 1; min-width: 0; }
 .modal .hidden { display: none; }

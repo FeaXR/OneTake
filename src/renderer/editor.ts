@@ -27,7 +27,25 @@ const LIVE_FOLLOW_MARGIN = 0.1;
 
 export const emptyProject = (): Project => ({ version: 1, segments: [], cuts: [], outputDirs: [], numberStarts: {} });
 
-const SEGMENT_COLORS = ['#4f9cf7', '#4cc38a', '#c77dff', '#f2a541', '#2ec4c4', '#f06292'];
+/**
+ * Segment colours, ordered so that each differs clearly from the next: a file opened colours its
+ * segments in this order. None is red, the colour of cuts. All are light enough for the dark
+ * segment numbers drawn on them.
+ */
+const SEGMENT_COLORS = [
+  '#4f9cf7', // blue
+  '#f2a541', // orange
+  '#4cc38a', // green
+  '#f06292', // pink
+  '#d9bf2e', // yellow
+  '#b48cff', // purple
+  '#2ec4c4', // teal
+  '#d0a27a', // tan
+  '#8c9bff', // indigo
+  '#a6d65a', // lime
+];
+/** A new segment avoids the colours of this many segments on each side, where there are enough colours. */
+const COLOR_SPACING = 4;
 
 /** Central editor state. Views subscribe and redraw; commands mutate through the methods here. */
 export class Editor {
@@ -393,9 +411,9 @@ export class Editor {
   }
 
   /**
-   * Gives every segment without a colour one, in time order: a colour neither neighbour has,
-   * the least used of those, the first in the list on a tie. Opening a file colours its
-   * segments in turn, as before.
+   * Gives every segment without a colour one, in time order: a colour none of the nearby
+   * segments has (COLOR_SPACING on each side), the least used of those, the first in the list
+   * on a tie. Opening a file colours its segments in list order.
    */
   private assignColors(): void {
     const sorted = this.sortedSegments();
@@ -406,7 +424,9 @@ export class Editor {
     }
     sorted.forEach((s, i) => {
       if (this.colorIndex.has(s.id)) return;
-      const near = [sorted[i - 1], sorted[i + 1]].map((n) => n && this.colorIndex.get(n.id));
+      const near = sorted
+        .slice(Math.max(0, i - COLOR_SPACING), i + COLOR_SPACING + 1)
+        .map((n) => this.colorIndex.get(n.id));
       let best = -1;
       for (let c = 0; c < SEGMENT_COLORS.length; c++) {
         if (near.includes(c)) continue;

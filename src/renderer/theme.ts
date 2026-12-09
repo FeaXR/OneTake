@@ -35,12 +35,12 @@ const cssName = (key: string) => `--canvas-${key.replace(/[A-Z]/g, (c) => `-${c.
 
 /** Each preset accent color as used on the dark theme and on the light one (darker, to stand out on white). */
 export const ACCENT_COLORS: Record<AccentPreset, { dark: string; light: string }> = {
-  blue: { dark: '#4f9cf7', light: '#2b78d8' },
-  teal: { dark: '#2ec4b6', light: '#13877d' },
-  green: { dark: '#4cc38a', light: '#23905d' },
+  blue: { dark: '#4f9cf7', light: '#2a74d2' },
+  teal: { dark: '#2ec4b6', light: '#128379' },
+  green: { dark: '#4cc38a', light: '#208456' },
   purple: { dark: '#a27cf5', light: '#7548d4' },
   pink: { dark: '#f06292', light: '#c7356b' },
-  orange: { dark: '#f2a541', light: '#c06a10' },
+  orange: { dark: '#f2a541', light: '#af600f' },
   red: { dark: '#ef6b6b', light: '#c93c3c' },
 };
 
@@ -49,14 +49,46 @@ export function accentColor(accent: AccentSetting, theme: 'dark' | 'light'): str
   return accent.startsWith('#') ? accent : ACCENT_COLORS[accent as AccentPreset][theme];
 }
 
-/** Dark text on light accent colors and white on dark ones, for buttons filled with the accent. */
-export function textOn(hex: string): string {
+const DARK_TEXT = '#0d0f12';
+
+/** Relative luminance of a #rrggbb color (WCAG 2). */
+function luminance(hex: string): number {
   const channel = (i: number) => {
     const c = parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16) / 255;
     return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
   };
-  const luminance = 0.2126 * channel(0) + 0.7152 * channel(1) + 0.0722 * channel(2);
-  return luminance > 0.4 ? '#0d0f12' : '#ffffff';
+  return 0.2126 * channel(0) + 0.7152 * channel(1) + 0.0722 * channel(2);
+}
+
+/** Contrast ratio of two #rrggbb colors, from 1 to 21. */
+export function contrast(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/** White or near-black, whichever reads better on `hex`: for buttons filled with the accent. */
+export function textOn(hex: string): string {
+  return contrast(hex, '#ffffff') >= contrast(hex, DARK_TEXT) ? '#ffffff' : DARK_TEXT;
+}
+
+/** `a` moved `t` (0..1) of the way to `b`. */
+function mix(a: string, b: string, t: number): string {
+  const part = (hex: string, i: number) => parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16);
+  return `#${[0, 1, 2].map((i) => Math.round(part(a, i) * (1 - t) + part(b, i) * t).toString(16).padStart(2, '0')).join('')}`;
+}
+
+/**
+ * The accent as a text color: lightened on the dark theme or darkened on the light one just
+ * enough to read (4.5:1) on `surface`, the darkest-contrast panel it sits on. Most presets
+ * stay as they are; a color of the user's own is made readable too.
+ */
+export function accentText(accentHex: string, surface: string, theme: 'dark' | 'light'): string {
+  const toward = theme === 'dark' ? '#ffffff' : '#000000';
+  for (let step = 0; step <= 20; step++) {
+    const color = mix(accentHex, toward, step / 20);
+    if (contrast(color, surface) >= 4.5) return color;
+  }
+  return toward;
 }
 
 const systemLight = window.matchMedia('(prefers-color-scheme: light)');
@@ -90,6 +122,8 @@ function update(): void {
   const color = accentColor(accent, theme);
   root.style.setProperty('--accent', color);
   root.style.setProperty('--on-accent', textOn(color));
+  // --bg-3 of each theme (styles.css): the panel accent-colored text is hardest to read on.
+  root.style.setProperty('--accent-text', accentText(color, theme === 'dark' ? '#262a31' : '#e9ecf0', theme));
   if (root.dataset.theme === theme) return;
   root.dataset.theme = theme;
   const style = getComputedStyle(root);

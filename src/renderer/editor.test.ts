@@ -173,3 +173,21 @@ test('segments keep their colour when one is added before them, and neighbours d
   const mid = ed.segmentColor('mid');
   assert.ok(mid !== ed.segmentColor('a') && mid !== ed.segmentColor('b'));
 });
+
+test('a colour does not repeat within four segments, wherever segments are added', () => {
+  const ed = new Editor();
+  const seg = (id: string, start: number): Segment => ({ id, filename: id, start, end: start + 1 });
+  ed.project = { version: 1, outputDirs: [], numberStarts: {}, cuts: [], segments: [] };
+  // Opening a file: its segments take the colours in list order.
+  const opened = Array.from({ length: 10 }, (_, i) => seg(`o${i}`, i * 10));
+  ed.project.segments.push(...opened);
+  assert.equal(new Set(opened.map((s) => ed.segmentColor(s.id))).size, 10);
+  // Then segments added in a scattered order, checking the whole list after each one.
+  for (const [i, start] of [55, 5, 95, 35, 75, 25, 65, 45, 85, 15, 33, 37].entries()) {
+    ed.project.segments.push(seg(`s${i}`, start));
+    const colors = ed.sortedSegments().map((s) => ed.segmentColor(s.id));
+    colors.forEach((c, j) => {
+      for (let k = Math.max(0, j - 4); k < j; k++) assert.notEqual(c, colors[k], `segments ${k} and ${j}`);
+    });
+  }
+});
