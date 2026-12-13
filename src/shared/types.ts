@@ -100,6 +100,10 @@ export interface Settings {
   recordFolder: string;
   recordName: string;
   recordInput: string;
+  /** Below this peak level (dBFS) on both channels the input counts as digital silence. */
+  silenceFloorDb: number;
+  /** How long the input must stay silent before a recording that asked for it stops (seconds). */
+  silenceHoldSec: number;
   /** The folder rules (by id) chosen as destinations when a WAV was last opened. */
   lastDestinations: string[];
   /** Look for a new version on GitHub when the app starts. */
@@ -127,6 +131,9 @@ export const DEFAULT_SETTINGS: Settings = {
   recordFolder: '',
   recordName: '',
   recordInput: '',
+  // Real digital silence is far below this; a muted channel strip with a little dither still counts.
+  silenceFloorDb: -80,
+  silenceHoldSec: 10,
   lastDestinations: [],
   checkUpdates: true,
 };

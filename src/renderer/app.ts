@@ -3,6 +3,7 @@ import { amPmTextFor, expandTemplate, formatDate, highestNumber, recordingDate, 
 import { importSettings, readSettingsFile, settingsFile, SETTINGS_PARTS, type SettingsFile, type SettingsPart } from '../shared/settings.ts';
 import { recordingStart } from '../shared/subfolders.ts';
 import { formatPeak, MIN_PEAK_PERCENT, MP3_BITRATES, NO_NORMALIZE, peakFromPercent, presetChoices } from '../shared/presets.ts';
+import { SILENCE_FLOOR_RANGE, SILENCE_HOLD_RANGE } from '../shared/silence.ts';
 import { formatTime } from '../shared/time.ts';
 import { FADE_CURVES, FADE_MARKER_STYLES, THEMES, ACCENTS, type AccentSetting, type ThemeSetting, type Bitrate, type ExportProgress, type FadeCurve, type FadeMarkerStyle, type PeakTarget, type Project, type Segment, type Settings, type UpdateState, segmentFolder } from '../shared/types.ts';
 import { onlyStillRecording, outputFilename } from '../shared/validate.ts';
@@ -32,7 +33,7 @@ const EDGE_PREVIEW_SEC = 3;
 /** How long the "new version" message stays up. */
 const UPDATE_TOAST_MS = 10000;
 /** The pages of the settings dialog. */
-type SettingsPage = 'interface' | 'export' | 'folders' | 'shortcuts' | 'app';
+type SettingsPage = 'interface' | 'export' | 'recording' | 'folders' | 'shortcuts' | 'app';
 
 const basename = (p: string) => p.replace(/^.*[\\/]/, '');
 const DEVELOPER_NAME = 'Fixr';
@@ -1127,6 +1128,20 @@ export class App {
             this.bitratePresetsEditor(s, presetsChanged),
             h('label', {}, t('settings.defaults')),
             defaults,
+          ),
+        ),
+      ]],
+      ['recording', t('settings.page.recording'), [
+        card(t('settings.silence'),
+          h('div', { class: 'form-grid' },
+            h('label', {}, t('settings.silenceFloor')),
+            h('div', {},
+              h('div', { class: 'inline' }, num(s.silenceFloorDb, SILENCE_FLOOR_RANGE[0], SILENCE_FLOOR_RANGE[1], 1, (v) => (s.silenceFloorDb = v)), 'dBFS'),
+              h('div', { class: 'form-note' }, t('settings.silenceFloorNote'))),
+            h('label', {}, t('settings.silenceHold')),
+            h('div', {},
+              h('div', { class: 'inline' }, num(s.silenceHoldSec, SILENCE_HOLD_RANGE[0], SILENCE_HOLD_RANGE[1], 1, (v) => (s.silenceHoldSec = v)), t('settings.seconds')),
+              h('div', { class: 'form-note' }, t('settings.silenceHoldNote'))),
           ),
         ),
       ]],

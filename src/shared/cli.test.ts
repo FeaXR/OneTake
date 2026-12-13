@@ -25,6 +25,16 @@ test('a recording with every option, in both spellings', () => {
   });
 });
 
+test('stop-on-silence is a switch of a recording, with or without a length', () => {
+  assert.deepEqual(parse('--record', '--stop-on-silence'), { command: { kind: 'record', dir: '/home/user', stopOnSilence: true } });
+  assert.deepEqual(parse('--record', '--duration', '1h', '--stop-on-silence'), {
+    command: { kind: 'record', dir: '/home/user', durationSec: 3600, stopOnSilence: true },
+  });
+  assert.ok('error' in parse('--stop-on-silence'));
+  assert.ok('error' in parse('--stop', '--stop-on-silence'));
+  assert.ok('error' in parse('--record', '--stop-on-silence=yes'));
+});
+
 test('a recording with no options goes to the current folder, until stopped', () => {
   assert.deepEqual(parse('--record'), { command: { kind: 'record', dir: '/home/user' } });
 });

@@ -12,6 +12,8 @@ export type CliCommand =
       durationSec?: number;
       /** Part of an input's name; unset means the input used last. */
       input?: string;
+      /** Also stops when the input stays digitally silent (the level and time are in the settings). */
+      stopOnSilence?: true;
     }
   /** Stops every recording, or only the one whose file is `name` (or `name` with a number added). */
   | { kind: 'stop'; name?: string }
@@ -23,6 +25,7 @@ export type CliResult = { command: CliCommand | null } | { error: string };
 
 export const CLI_USAGE = `Usage:
   one-take --record [--dir <folder>] [--name <file>] [--duration <time>] [--input <name>]
+                      [--stop-on-silence]
   one-take --stop [--name <file>]
   one-take --new-window
   one-take [file.wav ...]
@@ -36,6 +39,9 @@ export const CLI_USAGE = `Usage:
   --duration <time> Stop by itself after this long: 90 (seconds), 90s, 45m, 2h, 1h30m,
                     1:30 (minutes:seconds) or 1:30:00. Without it, record until stopped.
   --input <name>    Audio input whose name contains this (default: the last one used).
+  --stop-on-silence Also stop when the input goes digitally silent, for the time and
+                    below the level set in Settings → Recording (for example when the
+                    feed is switched off upstream). With --duration, whichever comes first.
   --stop            Stop every recording that is running; with --name, only that one.
   --new-window      Open an empty window, or bring forward one that is open already
                     (starting One Take again while it runs does the same).
@@ -44,6 +50,7 @@ export const CLI_USAGE = `Usage:
 
 const VALUE_OPTIONS = ['dir', 'name', 'duration', 'input'] as const;
 type ValueOption = (typeof VALUE_OPTIONS)[number];
+const FLAG_OPTIONS = ['stop-on-silence'] as const;
 
 /**
  * Reads the command line (without the program itself). Arguments One Take does not know, such
@@ -52,6 +59,7 @@ type ValueOption = (typeof VALUE_OPTIONS)[number];
 export function parseCli(args: readonly string[], cwd: string, resolvePath: (cwd: string, p: string) => string): CliResult {
   let action: 'record' | 'stop' | 'help' | 'new-window' | null = null;
   const values: Partial<Record<ValueOption, string>> = {};
+  const flags = new Set<string>();
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     const m = /^--([a-z][a-z-]*)(?:=(.*))?$/s.exec(arg);
@@ -60,13 +68,16 @@ export function parseCli(args: readonly string[], cwd: string, resolvePath: (cwd
     if (key === 'record' || key === 'stop' || key === 'help' || key === 'new-window') {
       if (action && action !== key) return { error: `--${action} and --${key} cannot be used together` };
       action = key;
+    } else if ((FLAG_OPTIONS as readonly string[]).includes(key)) {
+      if (inline !== undefined) return { error: `--${key} takes no value` };
+      flags.add(key);
     } else if ((VALUE_OPTIONS as readonly string[]).includes(key)) {
       const value = inline ?? args[++i];
       if (value === undefined || (inline === undefined && value.startsWith('--'))) return { error: `--${key} needs a value` };
       values[key as ValueOption] = value;
     }
   }
-  const given = Object.keys(values);
+  const given = [...Object.keys(values), ...flags];
   if (action !== 'record' && given.length) {
     if (action === null) return { error: `--${given[0]} only works with --record or --stop` };
     const other = given.find((k) => k !== 'name');
@@ -93,6 +104,7 @@ export function parseCli(args: readonly string[], cwd: string, resolvePath: (cwd
     if (sec === null) return { error: `--duration ${values.duration} is not a length such as 90, 45m, 1h30m or 1:30:00` };
     command.durationSec = sec;
   }
+  if (flags.has('stop-on-silence')) command.stopOnSilence = true;
   if (values.input !== undefined) {
     if (!values.input.trim()) return { error: '--input cannot be empty' };
     command.input = values.input.trim();

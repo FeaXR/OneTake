@@ -8,6 +8,7 @@ import { choose, openModal, toast } from './dialogs.ts';
 import { h, pathText } from './dom.ts';
 import type { Editor } from './editor.ts';
 import { Meter } from './meter.ts';
+import { SilenceDetector } from '../shared/silence.ts';
 import { PeakPyramid } from './peaks.ts';
 import { InputCapture, InputsBlockedError, listInputs } from './recorder.ts';
 
@@ -61,6 +62,8 @@ export class RecordingController {
   private lengthSec: number | null = null;
   /** The recording was started from the command line, so what happens is printed there too. */
   private fromCommand = false;
+  /** Watches the input for digital silence while a recording that asked for it runs. */
+  private silence: SilenceDetector | null = null;
   /** Closes the Record dialog while it is open. */
   private closeDialog: (() => void) | null = null;
 
@@ -135,6 +138,11 @@ export class RecordingController {
         if (e.key === 'Enter') void start();
       },
     });
+    const silenceNote = t('dlg.rec.stopOnSilenceNote', {
+      floor: formatNumber(settings.silenceFloorDb, 0),
+      time: formatTime(settings.silenceHoldSec, 0),
+    });
+    const stopOnSilence = h('input', { type: 'checkbox', id: 'rec-silence' });
     this.dialogMeter = new Meter();
 
     const start = async () => {
@@ -159,7 +167,7 @@ export class RecordingController {
       started = true;
       startBtn.disabled = true;
       try {
-        await this.start(folder, file, lengthSec);
+        await this.start(folder, file, lengthSec, stopOnSilence.checked);
       } catch (err) {
         started = false;
         startBtn.disabled = false;
@@ -194,6 +202,8 @@ export class RecordingController {
         h('div', {}, h('div', { class: 'inline' }, name, '.wav'), h('div', { class: 'form-note' }, t('dlg.rec.nameNote'))),
         h('label', {}, t('dlg.rec.length')),
         h('div', {}, length, h('div', { class: 'form-note' }, t('dlg.rec.lengthNote'))),
+        h('label', { for: 'rec-silence' }, t('dlg.rec.stopOnSilence')),
+        h('div', {}, h('div', { class: 'inline' }, stopOnSilence), h('div', { class: 'form-note' }, silenceNote)),
       ),
       error,
     );
@@ -249,12 +259,17 @@ export class RecordingController {
     return problem ? t(problem.key, problem.params) : null;
   }
 
-  /** Starts writing `file`; with `lengthSec` it stops by itself after exactly that long. */
-  private async start(folder: string, file: string, lengthSec: number | null = null): Promise<void> {
+  /**
+   * Starts writing `file`; with `lengthSec` it stops by itself after exactly that long, and with
+   * `stopOnSilence` also once the input has been digitally silent as long as the settings say.
+   */
+  private async start(folder: string, file: string, lengthSec: number | null = null, stopOnSilence = false): Promise<void> {
     const capture = this.capture!;
     const info = await window.studio.startRecording(folder, file, capture.sampleRate, 2);
     this.path = info.path;
     this.lengthSec = lengthSec;
+    const { silenceFloorDb, silenceHoldSec } = this.editor.settings;
+    this.silence = stopOnSilence ? new SilenceDetector(capture.sampleRate, silenceFloorDb, silenceHoldSec) : null;
     this.framesLeft = lengthSec === null ? null : Math.round(lengthSec * capture.sampleRate);
     this.editor.liveLength = lengthSec;
     this.peaks = PeakPyramid.empty();
@@ -312,7 +327,7 @@ export class RecordingController {
     const file = freeName(name, await window.studio.listFiles(command.dir));
     this.fromCommand = true;
     try {
-      await this.start(command.dir, file, command.durationSec ?? null);
+      await this.start(command.dir, file, command.durationSec ?? null, command.stopOnSilence === true);
     } catch (err) {
       this.closeInput();
       this.fromCommand = false;
@@ -321,6 +336,9 @@ export class RecordingController {
     cliSay(command.durationSec
       ? t('cli.recordingFor', { path: this.path, input: input.label, time: formatTime(command.durationSec, 0) })
       : t('cli.recordingUntilStopped', { path: this.path, input: input.label }));
+    if (command.stopOnSilence) {
+      cliSay(t('cli.stopOnSilence', { floor: formatNumber(settings.silenceFloorDb, 0), time: formatTime(settings.silenceHoldSec, 0) }));
+    }
     if (file !== name) toast(t('cli.renamed', { name, file }));
   }
 
@@ -340,6 +358,10 @@ export class RecordingController {
       if (this.framesLeft <= 0) queueMicrotask(() => void this.stop(false, true));
     }
     this.peaks?.append(planes);
+    if (this.silence?.feed(block.peaks, planes[0].length)) {
+      this.silence = null;
+      queueMicrotask(() => void this.stopOnSilence());
+    }
     // The main process writes in the order the blocks are sent; the answer is the live point.
     const append = window.studio.appendRecording(planes).then(
       (frames) => this.editor.growTo(frames),
@@ -352,6 +374,16 @@ export class RecordingController {
       },
     );
     this.lastAppend = append;
+  }
+
+  /** The input stayed silent for the set time: finishes the file and says why, here and in the terminal. */
+  private async stopOnSilence(): Promise<void> {
+    if (!this.writing) return;
+    const text = t('toast.recSilenceStopped', { time: formatTime(this.editor.settings.silenceHoldSec, 0) });
+    const fromCommand = this.fromCommand;
+    await this.stop(false, true);
+    toast(text);
+    if (fromCommand) cliSay(text);
   }
 
   private async onInputLost(): Promise<void> {
@@ -401,6 +433,7 @@ export class RecordingController {
         this.writing = false;
         this.framesLeft = null;
         this.lengthSec = null;
+        this.silence = null;
         this.fromCommand = false;
         this.stopping = null;
         this.meter.reset();

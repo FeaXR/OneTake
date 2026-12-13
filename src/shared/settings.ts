@@ -1,6 +1,7 @@
 import { LANGUAGES } from './i18n/index.ts';
 import { trimDir, type FolderRule } from './naming.ts';
 import { cleanPresets, DEFAULT_BITRATE_PRESETS, DEFAULT_PEAK_PRESETS, isBitrate, isPeakTarget } from './presets.ts';
+import { SILENCE_FLOOR_RANGE, SILENCE_HOLD_RANGE } from './silence.ts';
 import { DEFAULT_SETTINGS, FADE_CURVES, FADE_MARKER_STYLES, isAccent, THEMES, type Project, type Settings } from './types.ts';
 
 /** Saved settings filled up with the defaults, with anything invalid replaced by them. */
@@ -14,6 +15,8 @@ export function completeSettings(saved: Partial<Settings> | null): Settings {
   if (!isAccent(s.accent)) s.accent = DEFAULT_SETTINGS.accent;
   if (!isPeakTarget(s.defaultPeakTarget)) s.defaultPeakTarget = DEFAULT_SETTINGS.defaultPeakTarget;
   if (!isBitrate(s.defaultBitrate)) s.defaultBitrate = DEFAULT_SETTINGS.defaultBitrate;
+  s.silenceFloorDb = clampNumber(s.silenceFloorDb, SILENCE_FLOOR_RANGE[0], SILENCE_FLOOR_RANGE[1], DEFAULT_SETTINGS.silenceFloorDb);
+  s.silenceHoldSec = clampNumber(s.silenceHoldSec, SILENCE_HOLD_RANGE[0], SILENCE_HOLD_RANGE[1], DEFAULT_SETTINGS.silenceHoldSec);
   return s;
 }
 
@@ -34,7 +37,7 @@ const PART_KEYS: Record<Exclude<SettingsPart, 'shortcuts'>, (keyof Settings)[]> 
   fades: ['fadeInSec', 'fadeInCurve', 'fadeOutSec', 'fadeOutCurve', 'fadeMarkerStyle'],
   folderRules: ['folderRules', 'lastDestinations'],
   export: ['ceilingDb', 'cutCrossfadeMs', 'peakPresets', 'bitratePresets', 'defaultPeakTarget', 'defaultBitrate'],
-  recording: ['recordFolder', 'recordName', 'recordInput'],
+  recording: ['recordFolder', 'recordName', 'recordInput', 'silenceFloorDb', 'silenceHoldSec'],
   updates: ['checkUpdates'],
 };
 
