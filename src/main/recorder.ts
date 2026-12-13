@@ -81,12 +81,21 @@ export class WavRecorder {
     });
   }
 
-  /** Writes the final header and closes the file. Safe to call more than once. */
-  finish(): Promise<WavLayout> {
+  /**
+   * Writes the final header and closes the file. Safe to call more than once (only the first
+   * call counts). `trimFrames` cuts that many frames off the end first, for a silent tail.
+   */
+  finish(trimFrames = 0): Promise<WavLayout> {
     this.finished ??= (async () => {
       clearInterval(this.timer);
       try {
-        await this.enqueue(() => this.writeHeader(true));
+        await this.enqueue(async () => {
+          if (trimFrames > 0) {
+            this.frames = Math.max(0, this.frames - trimFrames);
+            await this.file.truncate(HEADER_BYTES + this.frames * this.blockAlign);
+          }
+          await this.writeHeader(true);
+        });
       } finally {
         await this.file.close();
       }

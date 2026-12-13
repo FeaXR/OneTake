@@ -92,13 +92,13 @@ function audioInfo(layout: WavLayout, modified: number): AudioInfo {
   return { path, sampleRate, channels, bitsPerSample, sampleFormat, frames, duration, modified };
 }
 
-async function stopRecording(): Promise<AudioInfo | null> {
+async function stopRecording(trimFrames = 0): Promise<AudioInfo | null> {
   const r = recording;
   if (!r) return null;
   recording = null;
-  const layout = await r.rec.finish();
+  const layout = await r.rec.finish(trimFrames);
   if (openedWav?.path === layout.path) openedWav = layout;
-  await savePeaks(layout.path, peaksCacheDir(), r.rec.peakData());
+  if (!trimFrames) await savePeaks(layout.path, peaksCacheDir(), r.rec.peakData());
   return audioInfo(layout, r.started);
 }
 
@@ -176,7 +176,7 @@ const handlers: Record<string, Handler> = {
     openedWav = rec.layout();
     return audioInfo(openedWav, recording.started);
   },
-  'rec:stop': () => stopRecording(),
+  'rec:stop': (trimFrames?: number) => stopRecording(typeof trimFrames === 'number' && Number.isSafeInteger(trimFrames) && trimFrames > 0 ? trimFrames : 0),
   'project:save': (wavPath: string, project: Project) => saveProject(safePath(wavPath), project),
   'settings:get': () => loadSettings(),
   'settings:save': (settings: Settings) => saveSettings(settings),

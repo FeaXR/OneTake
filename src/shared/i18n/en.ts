@@ -139,6 +139,10 @@ export const en = {
   'tb.recTime.tip': 'Recorded so far',
   'tb.recTime.leftTip': '{left} left: stops by itself at {length}',
   'meter.clip': 'CLIP',
+  'meter.silent': 'SILENT',
+  'meter.silentStops': 'SILENT {s} s',
+  'meter.silent.tip': 'No signal: both channels are below the silence level (Settings → Recording). With “Stop on digital silence” the number is the seconds until the recording stops.',
+  'meter.silent.announce': 'No signal on the input.',
 
   // Empty state
   'empty.title': 'Open a WAV file to start',
@@ -203,7 +207,7 @@ export const en = {
   'toast.languageAfterRecording': 'The new language is used from the next start of the app (reloading now would stop the recording).',
   'toast.recStarted': 'Recording to {name}',
   'toast.recStopped': 'Recording stopped. {name} is saved ({time}).',
-  'toast.recSilenceStopped': 'The input has been silent for {time}, so the recording was stopped.',
+  'toast.recSilenceStopped': 'The input has been silent for {time}, so the recording was stopped and the silence cut off.',
   'toast.recRecovered': 'One Take closed during a recording. {name} was repaired and kept ({time}).',
   'cli.notRecording': 'Nothing is being recorded.',
   'cli.startFailed': 'The recording did not start: {error}',

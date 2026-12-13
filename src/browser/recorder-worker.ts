@@ -12,6 +12,7 @@ interface SyncHandle {
   read(buffer: Uint8Array, options: { at: number }): number;
   write(buffer: Uint8Array, options: { at: number }): number;
   flush(): void;
+  truncate(size: number): void;
   close(): void;
 }
 
@@ -19,7 +20,8 @@ export type RecorderRequest =
   | { type: 'start'; parts: string[]; sampleRate: number; channels: number }
   | { type: 'append'; planes: Float32Array[] }
   | { type: 'read'; position: number; length: number }
-  | { type: 'finish' };
+  /** `trimFrames`: frames to cut off the end first (a silent tail). */
+  | { type: 'finish'; trimFrames?: number };
 
 export interface RecorderReply {
   id: number;
@@ -86,9 +88,13 @@ function read(position: number, length: number): Uint8Array {
   return out;
 }
 
-function finish(): { frames: number; peaks: PeakData } | null {
+function finish(trimFrames = 0): { frames: number; peaks: PeakData } | null {
   if (!handle) return null;
   clearInterval(timer);
+  if (trimFrames > 0) {
+    frames = Math.max(0, frames - trimFrames);
+    handle.truncate(HEADER_BYTES + frames * channels * 3);
+  }
   writeHeader();
   handle.close();
   handle = null;
@@ -111,7 +117,7 @@ onmessage = (e: MessageEvent<RecorderRequest & { id: number }>) => {
         reply.bytes = read(msg.position, msg.length);
         transfer.push(reply.bytes.buffer);
       } else {
-        const done = finish();
+        const done = finish(msg.trimFrames);
         if (done) Object.assign(reply, done);
       }
     } catch (err) {

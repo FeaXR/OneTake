@@ -45,7 +45,7 @@ export interface RecordingHost {
  */
 export class RecordingController {
   /** Toolbar meter; the dialog has its own. */
-  readonly meter = new Meter();
+  readonly meter = new Meter(() => this.editor.settings.silenceFloorDb);
   private readonly editor: Editor;
   private readonly host: RecordingHost;
   private capture: InputCapture | null = null;
@@ -62,6 +62,10 @@ export class RecordingController {
   private lengthSec: number | null = null;
   /** The recording was started from the command line, so what happens is printed there too. */
   private fromCommand = false;
+  /** Frames handed to the file since Start. */
+  private framesWritten = 0;
+  /** Where the silence that stopped the recording began, in frames; the file is cut there. */
+  private silenceStart: number | null = null;
   /** Watches the input for digital silence while a recording that asked for it runs. */
   private silence: SilenceDetector | null = null;
   /** Closes the Record dialog while it is open. */
@@ -143,7 +147,7 @@ export class RecordingController {
       time: formatTime(settings.silenceHoldSec, 0),
     });
     const stopOnSilence = h('input', { type: 'checkbox', id: 'rec-silence' });
-    this.dialogMeter = new Meter();
+    this.dialogMeter = new Meter(() => settings.silenceFloorDb, true);
 
     const start = async () => {
       if (started) return;
@@ -269,6 +273,8 @@ export class RecordingController {
     this.path = info.path;
     this.lengthSec = lengthSec;
     const { silenceFloorDb, silenceHoldSec } = this.editor.settings;
+    this.framesWritten = 0;
+    this.silenceStart = null;
     this.silence = stopOnSilence ? new SilenceDetector(capture.sampleRate, silenceFloorDb, silenceHoldSec) : null;
     this.framesLeft = lengthSec === null ? null : Math.round(lengthSec * capture.sampleRate);
     this.editor.liveLength = lengthSec;
@@ -345,8 +351,11 @@ export class RecordingController {
   // ---------- Samples ----------
 
   private onBlock(block: CaptureBlock): void {
-    this.meter.update(block.peaks);
-    this.dialogMeter?.update(block.peaks);
+    const seconds = block.planes[0].length / (this.capture?.sampleRate ?? 48000);
+    // While a recording that stops on silence is armed, the lights say how long is left.
+    const stopIn = this.writing && this.silence ? Math.max(0, this.editor.settings.silenceHoldSec - this.silence.quietFrames / (this.capture?.sampleRate ?? 48000) - seconds) : null;
+    this.meter.update(block.peaks, seconds, stopIn);
+    this.dialogMeter?.update(block.peaks, seconds);
     if (!this.writing) return;
     let planes: Float32Array[] = block.planes;
     // A recording with a set length takes exactly that many frames, then stops.
@@ -358,7 +367,9 @@ export class RecordingController {
       if (this.framesLeft <= 0) queueMicrotask(() => void this.stop(false, true));
     }
     this.peaks?.append(planes);
+    this.framesWritten += planes[0].length;
     if (this.silence?.feed(block.peaks, planes[0].length)) {
+      this.silenceStart = this.framesWritten - this.silence.quietFrames;
       this.silence = null;
       queueMicrotask(() => void this.stopOnSilence());
     }
@@ -421,7 +432,9 @@ export class RecordingController {
         this.writing = false;
         this.closeInput();
         await this.lastAppend;
-        const info = await window.studio.stopRecording();
+        // A recording that stopped on silence ends where the silence began.
+        const trim = this.silenceStart === null ? 0 : Math.max(0, this.framesWritten - this.silenceStart);
+        const info = await window.studio.stopRecording(trim || undefined);
         if (info) {
           this.editor.endLive(info);
           if (announce) toast(t('toast.recStopped', { name: basename(info.path), time: formatTime(info.duration, 0) }));
@@ -434,6 +447,7 @@ export class RecordingController {
         this.framesLeft = null;
         this.lengthSec = null;
         this.silence = null;
+        this.silenceStart = null;
         this.fromCommand = false;
         this.stopping = null;
         this.meter.reset();

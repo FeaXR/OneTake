@@ -138,3 +138,27 @@ test('a recording cut off between header updates is repaired from the file lengt
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('recording: finishing with a trim cuts the silent tail off the file and its header', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sae-rec-'));
+  try {
+    const file = join(dir, 'trim.wav');
+    const rec = await WavRecorder.create(file, 48000, 2);
+    await rec.append(sine(0, 2000));
+    await rec.append([new Float32Array(3000), new Float32Array(3000)]);
+    const layout = await rec.finish(3000);
+    assert.equal(layout.frames, 2000);
+    assert.equal(statSync(file).size, HEADER_BYTES + 2000 * 6);
+    const read = readWavLayout(file);
+    assert.equal(read.frames, 2000);
+    const [left] = readFrames(read, 1990, 10);
+    assert.ok(Math.abs(left[5] - sine(1995, 1)[0][0]) < 1e-5);
+    // Asking again changes nothing, and a trim longer than the file leaves it empty.
+    assert.equal((await rec.finish(100)).frames, 2000);
+    const other = await WavRecorder.create(join(dir, 'all.wav'), 48000, 2);
+    await other.append(sine(0, 100));
+    assert.equal((await other.finish(500)).frames, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -125,9 +125,9 @@ const api: StudioApi = {
     return info;
   },
   appendRecording: async (planes) => decodeJson<number>(await (await post('rec:append', encodePlanes(planes))).text()),
-  stopRecording: async () => {
+  stopRecording: async (trimFrames) => {
     recording = false;
-    return call('rec:stop');
+    return call('rec:stop', trimFrames);
   },
   takeStartupFile: async () => takeOpenParam(),
   onOpenFile: () => () => {},

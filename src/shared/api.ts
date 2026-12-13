@@ -22,8 +22,11 @@ export interface StudioApi {
   startRecording(dir: string, name: string, sampleRate: number, channels: number): Promise<AudioInfo>;
   /** Appends one array per channel; resolves to the frames on disk, the live end of the file. */
   appendRecording(planes: Float32Array[]): Promise<number>;
-  /** Finishes the file (final header, peaks cached); null when nothing was recording. */
-  stopRecording(): Promise<AudioInfo | null>;
+  /**
+   * Finishes the file (final header, peaks cached); null when nothing was recording.
+   * `trimFrames` cuts that many frames off the end first (the silence a recording stopped on).
+   */
+  stopRecording(trimFrames?: number): Promise<AudioInfo | null>;
   /** WAV the app was launched with (file dropped on the .exe), or null. Returns it only once. */
   takeStartupFile(): Promise<string | null>;
   /** A WAV dropped on the icon while the app is already running. */

@@ -248,6 +248,31 @@ button.meter-clip {
 }
 button.meter-clip.on { color: #fff; background: var(--danger-fill); }
 .meter.idle .meter-clip { visibility: hidden; }
+/* Both channels have been below the silence level for a while; keeps its room so nothing moves when it appears. */
+.meter-silent {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  min-width: 8.5em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  border-radius: 3px;
+  color: var(--bg);
+  background: var(--warn);
+  visibility: hidden;
+}
+.meter-silent.on { visibility: visible; }
+/* The frame around the bars flashes while the input is silent. */
+.meter-bars { border-radius: 4px; }
+.meter.silent .meter-bars { animation: meter-silent-flash 1s steps(1, end) infinite; }
+@keyframes meter-silent-flash {
+  0% { box-shadow: 0 0 0 3px var(--warn); }
+  50% { box-shadow: 0 0 0 3px transparent; }
+}
+/* No flashing for people who asked for less motion: the frame just stays lit. */
+@media (prefers-reduced-motion: reduce) {
+  .meter.silent .meter-bars { animation: none; box-shadow: 0 0 0 3px var(--warn); }
+}
 .rec-name { width: 260px; }
 .rec-length { width: 140px; }
 .form-note.err { color: var(--danger); min-height: 1.2em; }

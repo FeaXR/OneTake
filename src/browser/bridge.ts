@@ -188,11 +188,11 @@ async function appendRecording(planes: Float32Array[]): Promise<number> {
   return frames;
 }
 
-async function stopRecording(): Promise<AudioInfo | null> {
+async function stopRecording(trimFrames = 0): Promise<AudioInfo | null> {
   const r = recording;
   if (!r) return null;
   recording = null;
-  const reply = await r.rec.call({ type: 'finish' });
+  const reply = await r.rec.call({ type: 'finish', trimFrames });
   r.rec.close();
   let path = r.target;
   if (r.scratch !== r.target) {
@@ -207,7 +207,7 @@ async function stopRecording(): Promise<AudioInfo | null> {
   }
   const file = await vfs.readFile(path);
   const layout = await parseWavLayout(path, file.size, fileSource(file).read);
-  if (reply.peaks) await db.set(peaksKey(path, file), reply.peaks).catch(() => {});
+  if (reply.peaks && !trimFrames) await db.set(peaksKey(path, file), reply.peaks).catch(() => {});
   if (opened?.layout.path === r.target) opened = { layout, source: fileSource(file) };
   return audioInfo(layout, r.started);
 }

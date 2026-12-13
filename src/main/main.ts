@@ -93,17 +93,23 @@ function audioInfo(layout: WavLayout, modified: number): AudioInfo {
  * is instant, sleep allowed again. Also runs when the window closes or the page goes away, so
  * the file is always left complete.
  */
-async function stopRecording(ws: WindowState): Promise<AudioInfo | null> {
+async function stopRecording(ws: WindowState, trimFrames = 0): Promise<AudioInfo | null> {
   const r = ws.recording;
   if (!r) return null;
   ws.recording = null;
   powerSaveBlocker.stop(r.blocker);
   if (!ws.win.isDestroyed()) ws.win.webContents.setBackgroundThrottling(true);
-  const layout = await r.rec.finish();
+  const layout = await r.rec.finish(trimFrames);
   await rm(r.marker, { force: true });
   if (ws.openedWav?.path === layout.path) ws.openedWav = layout;
-  await savePeaks(layout.path, peaksCacheDir(), r.rec.peakData());
+  // The envelope still has the trimmed end, so it is left out and built again when the file is opened.
+  if (!trimFrames) await savePeaks(layout.path, peaksCacheDir(), r.rec.peakData());
   return audioInfo(layout, r.started);
+}
+
+/** A trim length from the page: a whole number of frames, else none. */
+function trimOf(v: unknown): number {
+  return typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : 0;
 }
 
 /** Finishes every window's recording (shutdown, last window closed). */
@@ -405,7 +411,7 @@ function registerIpc(): void {
     if (ws.recording === r && ws.openedWav?.path === r.rec.path) ws.openedWav = r.rec.layout();
     return frames;
   });
-  ipcMain.handle('rec:stop', (e) => stopRecording(stateOf(e.sender)));
+  ipcMain.handle('rec:stop', (e, trimFrames?: number) => stopRecording(stateOf(e.sender), trimOf(trimFrames)));
 
   ipcMain.handle('audio:read', (e, start: number, count: number): Float32Array[] => {
     const wav = stateOf(e.sender).openedWav;
