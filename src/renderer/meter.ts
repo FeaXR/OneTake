@@ -1,5 +1,6 @@
 import { t } from '../shared/i18n/index.ts';
 import { announce } from './dialogs.ts';
+import { SILENT_SHOWN_AFTER_SEC } from '../shared/silence.ts';
 import { h } from './dom.ts';
 
 /** Bottom of the meter scale. */
@@ -8,8 +9,6 @@ const FLOOR_DB = -60;
 const FALL_DB_PER_SEC = 24;
 /** A sample this close to full scale counts as clipping (24-bit full scale is 1 − 2⁻²³). */
 const CLIP_LEVEL = 0.999;
-/** The input has to stay silent this long before the SILENT light comes on, so a pause is not flagged. */
-const SILENT_AFTER_SEC = 2;
 
 /**
  * Peak meter for the two recorded channels, with a clip light that stays on until clicked,
@@ -64,8 +63,11 @@ export class Meter {
   private showSilence(peaks: readonly number[], seconds: number, stopIn: number | null): void {
     const limit = 10 ** (this.floorDb() / 20);
     this.quietSec = peaks.every((p) => p <= limit) ? this.quietSec + seconds : 0;
-    const on = this.quietSec >= SILENT_AFTER_SEC;
+    const on = this.quietSec >= SILENT_SHOWN_AFTER_SEC;
     if (on && !this.silent.classList.contains('on')) announce(t('meter.silent.announce'));
+    // The frame flashes on the page clock (the waveform's flash reads the same one), not from
+    // the moment it turned on, so the two always light up together.
+    if (on && !this.el.classList.contains('silent')) this.el.style.setProperty('--flash-delay', `${-(performance.now() % 1000)}ms`);
     this.silent.classList.toggle('on', on);
     this.el.classList.toggle('silent', on);
     this.silent.textContent = on && stopIn !== null ? t('meter.silentStops', { s: Math.ceil(stopIn) }) : t('meter.silent');

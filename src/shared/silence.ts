@@ -4,6 +4,25 @@
 export const SILENCE_FLOOR_RANGE = [-120, -40] as const;
 export const SILENCE_HOLD_RANGE = [1, 3600] as const;
 
+/** The input counts as silent (the lights and the waveform flash) after this long below the level. */
+export const SILENT_SHOWN_AFTER_SEC = 2;
+
+/** Frames in a row that both channels stayed at or below `floorDb`, fed block by block. */
+export class QuietRun {
+  private readonly limit: number;
+  private frames = 0;
+
+  constructor(floorDb: number) {
+    this.limit = 10 ** (floorDb / 20);
+  }
+
+  /** Feeds one block (its peaks and length in frames); returns the frames of silence in a row so far. */
+  feed(peaks: readonly number[], frames: number): number {
+    this.frames = peaks.every((p) => p <= this.limit) ? this.frames + frames : 0;
+    return this.frames;
+  }
+}
+
 /**
  * Tells when both channels have stayed at or below `floorDb` for `holdSec`. Fed the peak of
  * each block the capture delivers, so it costs nothing per sample. Any louder block starts

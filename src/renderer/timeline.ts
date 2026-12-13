@@ -12,6 +12,10 @@ const SEG_LANE_H = LANE_ROW_H * 2 + 4;
 /** Tall enough to aim a drag at; a cut's bar is drawn 4px smaller. */
 const CUT_LANE_H = 28;
 const EDGE_PX = 6;
+/** The silent stretch pulses once a second, as the meter's frame does. */
+const FLASH_PERIOD_MS = 1000;
+/** Redraw interval while it pulses (about 30 per second). */
+const FLASH_FRAME_MS = 33;
 const SNAP_PX = 8;
 const DRAG_THRESHOLD_PX = 3;
 const FADE_MARKER_DASHES: Record<FadeMarkerStyle, number[]> = {
@@ -66,6 +70,9 @@ export class Timeline {
   private readonly envelope = { min: 0, max: 0 };
   /** The lane a drag from where the pointer is would make something in, lit up while hovered. */
   private hoverLane: 'segment' | 'cut' | null = null;
+  /** Redraws the flashing silent stretch while a recording is silent. */
+  private flashTimer = 0;
+  private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   constructor(canvas: HTMLCanvasElement, editor: Editor, player: Player, host: TimelineHost) {
     this.canvas = canvas;
@@ -540,7 +547,10 @@ export class Timeline {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = COLORS.bg;
     ctx.fillRect(0, 0, w, h);
-    if (!ed.info || !ed.peaks) return;
+    if (!ed.info || !ed.peaks) {
+      this.scheduleFlash(false);
+      return;
+    }
 
     const waveTop = this.waveTop;
     const waveBottom = this.waveBottom;
@@ -575,6 +585,27 @@ export class Timeline {
     ctx.fillRect(0, mid, w, 1);
     ctx.fillStyle = COLORS.wave;
     const sr = ed.info.sampleRate;
+    // A recording that has gone silent: that stretch flashes, drawn over the waveform too.
+    const silentSince = ed.recording ? ed.silentSince : null;
+    // 0..1, easing in and out over each period, in step with the meter's frame (same page clock).
+    const phase = (performance.now() % FLASH_PERIOD_MS) / FLASH_PERIOD_MS;
+    const glow = silentSince === null ? 0 : this.reducedMotion.matches ? 1 : (1 - Math.cos(2 * Math.PI * phase)) / 2;
+    this.scheduleFlash(silentSince !== null && !this.reducedMotion.matches);
+    if (silentSince !== null) {
+      const x0 = Math.max(0, ed.timeToX(silentSince));
+      const x1 = Math.min(w, ed.timeToX(ed.duration));
+      if (x1 > x0) {
+        ctx.fillStyle = withAlpha(COLORS.silent, 0.3 * glow);
+        ctx.fillRect(x0, waveTop, x1 - x0, waveBottom - waveTop);
+        ctx.globalAlpha = glow;
+        ctx.fillStyle = COLORS.silent;
+        ctx.fillRect(x0, waveTop, x1 - x0, 2);
+        ctx.fillRect(x0, waveBottom - 2, x1 - x0, 2);
+        ctx.globalAlpha = 1;
+      }
+      ctx.fillStyle = COLORS.wave;
+    }
+    const silentX = silentSince !== null ? ed.timeToX(silentSince) : Infinity;
     const step = 1 / dpr;
     const env = this.envelope;
     for (let px = 0; px < w; px += step) {
@@ -585,6 +616,14 @@ export class Timeline {
       const yTop = mid - env.max * half;
       const yBot = mid - env.min * half;
       ctx.fillRect(px, yTop, step, Math.max(step, yBot - yTop));
+      if (px >= silentX) {
+        // The silent part's waveform fades into yellow and back.
+        ctx.globalAlpha = glow;
+        ctx.fillStyle = COLORS.silent;
+        ctx.fillRect(px, yTop, step, Math.max(step, yBot - yTop));
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = COLORS.wave;
+      }
     }
 
     this.drawFades(mid, half);
@@ -597,6 +636,20 @@ export class Timeline {
     ctx.fillStyle = COLORS.border;
     ctx.fillRect(0, waveTop - 1, w, 1);
     ctx.fillRect(0, waveBottom, w, 1);
+  }
+
+  /** Keeps redrawing while the silent stretch pulses; stops by itself when it no longer does. */
+  private scheduleFlash(flashing: boolean): void {
+    if (!flashing) {
+      clearTimeout(this.flashTimer);
+      this.flashTimer = 0;
+    } else if (!this.flashTimer) {
+      // Each redraw schedules the next while the silence lasts.
+      this.flashTimer = window.setTimeout(() => {
+        this.flashTimer = 0;
+        this.draw();
+      }, FLASH_FRAME_MS);
+    }
   }
 
   private drawGrid(top: number, bottom: number): void {

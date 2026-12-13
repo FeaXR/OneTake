@@ -71,6 +71,8 @@ export class Editor {
   followLive = true;
   /** While a recording with a set length runs: the length it stops at, in seconds. */
   liveLength: number | null = null;
+  /** While recording: where the silence that runs up to the live point began (seconds), else null. */
+  silentSince: number | null = null;
 
   /** Visible window of the timeline. */
   view = { start: 0, secPerPx: 0.01, widthPx: 1000 };
@@ -151,6 +153,7 @@ export class Editor {
     if (!this.recording) return;
     this.recording = false;
     this.liveLength = null;
+    this.silentSince = null;
     if (this.info) Object.assign(this.info, { frames: info.frames, duration: info.duration });
     this.clampView();
     this.notify('length', 'view', 'ui');

@@ -42,6 +42,7 @@
   --canvas-mark-in: #4cc38a;
   --canvas-border: #353a43;
   --canvas-live: #ff4d4d;
+  --canvas-silent: #e8b04a;
   --canvas-not-recorded: rgba(0, 0, 0, 0.28);
   --canvas-selected: #ffffff;
   --canvas-segment-text: #0d0f12;
@@ -94,6 +95,7 @@
   --canvas-mark-in: #23905d;
   --canvas-border: #d2d6dd;
   --canvas-live: #e02424;
+  --canvas-silent: #d99a1e;
   --canvas-not-recorded: rgba(0, 0, 0, 0.08);
   --canvas-selected: #1c2026;
   --canvas-segment-text: #0d0f12;
@@ -262,12 +264,12 @@ button.meter-clip.on { color: #fff; background: var(--danger-fill); }
   visibility: hidden;
 }
 .meter-silent.on { visibility: visible; }
-/* The frame around the bars flashes while the input is silent. */
+/* The frame around the bars pulses while the input is silent, easing in and out. */
 .meter-bars { border-radius: 4px; }
-.meter.silent .meter-bars { animation: meter-silent-flash 1s steps(1, end) infinite; }
+.meter.silent .meter-bars { animation: meter-silent-flash 1s cubic-bezier(0.37, 0, 0.63, 1) var(--flash-delay, 0ms) infinite; }
 @keyframes meter-silent-flash {
-  0% { box-shadow: 0 0 0 3px var(--warn); }
-  50% { box-shadow: 0 0 0 3px transparent; }
+  0%, 100% { box-shadow: 0 0 0 3px transparent; }
+  50% { box-shadow: 0 0 0 3px var(--warn); }
 }
 /* No flashing for people who asked for less motion: the frame just stays lit. */
 @media (prefers-reduced-motion: reduce) {

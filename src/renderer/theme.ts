@@ -18,6 +18,8 @@ export const canvasColors = {
   markIn: '#4cc38a',
   border: '#353a43',
   live: '#ff4d4d',
+  /** The stretch of a recording where the input is silent, flashing. */
+  silent: '#e8b04a',
   notRecorded: 'rgba(0, 0, 0, 0.28)',
   /** Outline of the selected segment or cut. */
   selected: '#ffffff',

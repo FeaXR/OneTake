@@ -8,7 +8,7 @@ import { choose, openModal, toast } from './dialogs.ts';
 import { h, pathText } from './dom.ts';
 import type { Editor } from './editor.ts';
 import { Meter } from './meter.ts';
-import { SilenceDetector } from '../shared/silence.ts';
+import { QuietRun, SILENT_SHOWN_AFTER_SEC, SilenceDetector } from '../shared/silence.ts';
 import { PeakPyramid } from './peaks.ts';
 import { InputCapture, InputsBlockedError, listInputs } from './recorder.ts';
 
@@ -62,6 +62,8 @@ export class RecordingController {
   private lengthSec: number | null = null;
   /** The recording was started from the command line, so what happens is printed there too. */
   private fromCommand = false;
+  /** Follows how long the input has been silent, for the waveform. */
+  private quietRun: QuietRun | null = null;
   /** Frames handed to the file since Start. */
   private framesWritten = 0;
   /** Where the silence that stopped the recording began, in frames; the file is cut there. */
@@ -275,6 +277,7 @@ export class RecordingController {
     const { silenceFloorDb, silenceHoldSec } = this.editor.settings;
     this.framesWritten = 0;
     this.silenceStart = null;
+    this.quietRun = new QuietRun(silenceFloorDb);
     this.silence = stopOnSilence ? new SilenceDetector(capture.sampleRate, silenceFloorDb, silenceHoldSec) : null;
     this.framesLeft = lengthSec === null ? null : Math.round(lengthSec * capture.sampleRate);
     this.editor.liveLength = lengthSec;
@@ -368,6 +371,9 @@ export class RecordingController {
     }
     this.peaks?.append(planes);
     this.framesWritten += planes[0].length;
+    const run = this.quietRun?.feed(block.peaks, planes[0].length) ?? 0;
+    const rate = this.capture?.sampleRate ?? 48000;
+    this.editor.silentSince = run / rate >= SILENT_SHOWN_AFTER_SEC ? (this.framesWritten - run) / rate : null;
     if (this.silence?.feed(block.peaks, planes[0].length)) {
       this.silenceStart = this.framesWritten - this.silence.quietFrames;
       this.silence = null;
@@ -448,6 +454,8 @@ export class RecordingController {
         this.lengthSec = null;
         this.silence = null;
         this.silenceStart = null;
+        this.quietRun = null;
+        this.editor.silentSince = null;
         this.fromCommand = false;
         this.stopping = null;
         this.meter.reset();

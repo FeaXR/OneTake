@@ -42,3 +42,12 @@ test('a lower floor accepts less; once fired it stays fired', () => {
   assert.ok(run(d, 0, 2) !== null);
   assert.equal(d.feed([1, 1], BLOCK), true);
 });
+
+test('a quiet run counts the frames in a row and starts over on a louder block', async () => {
+  const { QuietRun } = await import('./silence.ts');
+  const run = new QuietRun(-80);
+  assert.equal(run.feed([0, 1e-5], 100), 100);
+  assert.equal(run.feed([0, 0], 50), 150);
+  assert.equal(run.feed([0.5, 0], 50), 0);
+  assert.equal(run.feed([0, 0], 20), 20);
+});
