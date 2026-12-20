@@ -72,7 +72,6 @@ export class Timeline {
   private hoverLane: 'segment' | 'cut' | null = null;
   /** Redraws the flashing silent stretch while a recording is silent. */
   private flashTimer = 0;
-  private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   constructor(canvas: HTMLCanvasElement, editor: Editor, player: Player, host: TimelineHost) {
     this.canvas = canvas;
@@ -589,8 +588,8 @@ export class Timeline {
     const silentSince = ed.recording ? ed.silentSince : null;
     // 0..1, easing in and out over each period, in step with the meter's frame (same page clock).
     const phase = (performance.now() % FLASH_PERIOD_MS) / FLASH_PERIOD_MS;
-    const glow = silentSince === null ? 0 : this.reducedMotion.matches ? 1 : (1 - Math.cos(2 * Math.PI * phase)) / 2;
-    this.scheduleFlash(silentSince !== null && !this.reducedMotion.matches);
+    const glow = silentSince === null ? 0 : (1 - Math.cos(2 * Math.PI * phase)) / 2;
+    this.scheduleFlash(silentSince !== null);
     if (silentSince !== null) {
       const x0 = Math.max(0, ed.timeToX(silentSince));
       const x1 = Math.min(w, ed.timeToX(ed.duration));

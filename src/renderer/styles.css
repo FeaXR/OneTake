@@ -271,10 +271,8 @@ button.meter-clip.on { color: #fff; background: var(--danger-fill); }
   0%, 100% { box-shadow: 0 0 0 3px transparent; }
   50% { box-shadow: 0 0 0 3px var(--warn); }
 }
-/* No flashing for people who asked for less motion: the frame just stays lit. */
-@media (prefers-reduced-motion: reduce) {
-  .meter.silent .meter-bars { animation: none; box-shadow: 0 0 0 3px var(--warn); }
-}
+/* It pulses even where animations are switched off in the system (Windows does by default): the colour fades in
+   and out in place, nothing moves, and it is a warning that has to be seen. */
 .rec-name { width: 260px; }
 .rec-length { width: 140px; }
 .form-note.err { color: var(--danger); min-height: 1.2em; }
