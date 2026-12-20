@@ -1,6 +1,6 @@
 pkgbase = one-take-bin
 	pkgdesc = Record or open one long WAV and cut it into faded, peak-normalized MP3 files
-	pkgver = 2.6.3
+	pkgver = 2.7.0
 	pkgrel = 1
 	url = https://github.com/FeaXR/OneTake
 	arch = x86_64
@@ -17,12 +17,12 @@ pkgbase = one-take-bin
 	depends = xdg-utils
 	provides = one-take
 	conflicts = one-take
-	noextract = one-take_2.6.3_amd64.deb
+	noextract = one-take_2.7.0_amd64.deb
 	options = !strip
 	options = !debug
-	source = https://github.com/FeaXR/OneTake/releases/download/v2.6.3/one-take_2.6.3_amd64.deb
-	source = LICENSE-2.6.3::https://raw.githubusercontent.com/FeaXR/OneTake/v2.6.3/LICENSE
-	sha256sums = 0724f53d4e65156b78f0b30ba4d8e428edca384fe8fe8b816f5e98faab5a1fae
+	source = https://github.com/FeaXR/OneTake/releases/download/v2.7.0/one-take_2.7.0_amd64.deb
+	source = LICENSE-2.7.0::https://raw.githubusercontent.com/FeaXR/OneTake/v2.7.0/LICENSE
+	sha256sums = eebc85ec31b9f21bfc02d64120032de1c48fc6bc3b25047a77e9c1b77643a9f1
 	sha256sums = f2e01fba0507f06c5fc782d7a1d1ffea0de965e9a47b655431b2baa29f6b9885
 
 pkgname = one-take-bin
