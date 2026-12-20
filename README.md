@@ -14,6 +14,7 @@ Most audio editors work the other way round: many tracks in, one file out. One T
 - **One input, many outputs.** Mark any number of output files (segments) on a single WAV. Segments may slightly overlap.
 - **Cuts.** Remove coughs, clicks or chatter. A cut applies to every segment it falls in, and the audio either side is joined with a short crossfade.
 - **Consistent fades.** The same fade-in and fade-out on every file: linear in and exponential out by default, with other curves available.
+- **Parametric equalizer.** Up to eight bands (high-pass, low shelf, bell, notch, high shelf, low-pass) with frequency, gain and Q, the same for every file and heard in playback as well as in the export. Drag the dots on the response graph, or type exact values.
 - **Per-file peak normalization** to 100% or 60%, and **per-file bitrate** of 320 or 192 kbps (MP3, constant bitrate). Folders can have their own defaults, and any file can still differ.
 - **Several output folders.** Files go to the session's default folder, or to any other folder you add for them.
 - **Folder rules for names.** A rule can fill in the repetitive start of each filename: the next free number in the folder, the order within the recording, the date from the WAV's name, or a per-file type such as SH / HSZ. You type only the rest.
@@ -261,7 +262,7 @@ These are the defaults. You can change any of them in **Settings → Keyboard sh
 
 ## Settings
 
-Settings are split into pages: **Interface**, **Fades & export**, **Folders**, **Keyboard shortcuts** and **App** (updates, the settings file and About).
+Settings are split into pages: **Interface**, **Fades & export**, **Equalizer**, **Folders**, **Keyboard shortcuts** and **App** (updates, the settings file and About).
 
 - **Language:** English, Deutsch (German), Español (Spanish), Français (French), Magyar (Hungarian) or Српски (Serbian, in Cyrillic). "System language" follows your operating system. Switching reloads the window; your open file and unsaved edits are kept, but undo history starts fresh.
 - **Theme:** dark, light, or **System** (the default), which follows your operating system's light or dark mode, also when it changes while the app is open. A choice shows at once; **Cancel** goes back to the saved theme.
@@ -269,6 +270,7 @@ Settings are split into pages: **Interface**, **Fades & export**, **Folders**, *
 - **Fade-in / fade-out:** length and curve. The defaults are 0.5 s linear in and 2 s exponential out.
 - **"100%" peak level:** −1 dBFS by default, because MP3 encoding can overshoot by a fraction of a dB. Settings saved by versions before 2.5.0 keep their value (0 dBFS before); set it here to change it.
 - **Crossfade at cuts:** 10 ms by default.
+- **Equalizer:** off by default, and the same for every file. Each band has a type (high-pass, low shelf, bell, notch, high shelf or low-pass), a frequency (20 Hz–20 kHz), a gain (±24 dB; not used by high-pass, low-pass and notch) and a Q, and each can be switched off on its own. On the graph, drag a dot to set frequency and gain, scroll over it to change Q, drag out of the curve or double-click empty space to add a band, and double-click a dot to remove it. With the graph focused, Tab picks a band, the arrow keys move it, `+` and `−` change Q and Delete removes it. Bands stay in order of frequency and a dot cannot be dragged past its neighbours; each type has its own color. Editing a band turns the equalizer on, and it starts with four flat bands (100 Hz and 8 kHz shelves, bells at 400 Hz and 2.5 kHz). It is heard in playback and applied in every export, after the cuts are joined and before the fades, so the "100%" level is measured on the equalized audio. A change takes effect in playback once you press **Save**.
 - **File list:** show each file's start and end time for typing exact times (hidden by default; the edges can always be dragged on the timeline).
 - **Fade boundary line:** dotted, dashed or dash-dotted marker where a fade reaches full volume.
 - **Folder rules:** for a folder and its subfolders, the start of filenames (`{nn}`, `{n}`, `{date}`, `{type}`, `{ampm}`; click a part to insert it, and an example name shows the result), the `{type}` options, and default volume and bitrate. The deepest matching rule wins; a setting a rule leaves unset comes from a parent folder's rule.
@@ -276,7 +278,7 @@ Settings are split into pages: **Interface**, **Fades & export**, **Folders**, *
 - **Volume and bitrate presets:** the buttons each file offers. Volume is 1–100% or **Original** (no maximization: the level stays as recorded); bitrates are the ones an MP3 can have.
 - **Files use:** the peak target and bitrate for files that no folder rule covers.
 - **Updates:** look for a new version when the app starts, or check now (see [Updates](#updates)).
-- **Settings file:** **Export settings…** saves the parts you tick (language, theme, file list, fades, folder rules, export options, last recording, updates, keyboard shortcuts) to a JSON file, and **Import settings…** loads them on another computer or from a backup. On import you choose which parts to replace; parts the file does not have are greyed out, and everything you leave unticked stays as it is.
+- **Settings file:** **Export settings…** saves the parts you tick (language, theme, file list, fades, folder rules, export options including the equalizer, last recording, updates, keyboard shortcuts) to a JSON file, and **Import settings…** loads them on another computer or from a backup. On import you choose which parts to replace; parts the file does not have are greyed out, and everything you leave unticked stays as it is.
 
 Settings are stored in `%APPDATA%\One Take` on Windows, `~/Library/Application Support/One Take` on macOS and `~/.config/One Take` on Linux. The server version keeps them in its `/config` folder, and the browser-only version in the browser's storage for the site. Versions from before the rename called the app Studio Audio Editor; its settings and sessions folders are moved to the new names on the first start.
 
@@ -284,7 +286,7 @@ Settings are stored in `%APPDATA%\One Take` on Windows, `~/Library/Application S
 
 Each output file is rendered from the untouched WAV in two ffmpeg passes (ffmpeg reads the samples directly, without trusting the WAV header's length, so a file that is still being recorded exports the same way):
 
-1. Trim the segment, remove the cuts, join the pieces with short crossfades and apply the fades. Then **measure the peak** of that finished audio.
+1. Trim the segment, remove the cuts, join the pieces with short crossfades, apply the equalizer (when it is on) and the fades. Then **measure the peak** of that finished audio.
 2. Run the same chain again with the gain that brings the peak to its target, and encode to MP3.
 
 Because the peak is measured after cuts and fades, a cut-out cough can't hold the level down. Files are written as `.part` first and renamed when complete.
@@ -353,7 +355,7 @@ Browsers keep files only for pages on a secure connection, so open it over HTTPS
 
 A recording into a folder on the computer is written to the browser's storage while it runs, and copied into the folder when it stops. A recording that is cut off (by closing the tab, for example) stays in `One Take/Recordings in progress`.
 
-The export gives the same audio as the desktop app's: the same trims, crossfades, fade curves and normalization, computed in the page (the tests compare it with ffmpeg's sample by sample), and encoded with the same LAME encoder, compiled to WebAssembly. A file that is cancelled or fails is never left half-written.
+The export gives the same audio as the desktop app's: the same trims, crossfades, equalizer, fade curves and normalization, computed in the page (the tests compare it with ffmpeg's sample by sample), and encoded with the same LAME encoder, compiled to WebAssembly. A file that is cancelled or fails is never left half-written.
 
 Run it without Docker with `npm run serve:browser`.
 
@@ -400,7 +402,8 @@ Installed copies look for releases in the repository named under `build.publish`
 - `src/preload/`: the bridge between the UI and the main process (`window.studio`)
 - `src/server/`, `src/web/`: the web build (Docker). The server does the main process's work over HTTP, and `src/web/` is the browser's `window.studio`, including the server file browser
 - `src/browser/`: the browser-only build. Its `window.studio` keeps files in the browser's storage or in folders on the computer, settings and sessions in IndexedDB, and runs the waveform scan and the recording in web workers. `src/server/static.ts` serves it
-- `src/shared/render.ts`, `src/shared/export.ts`: the export without ffmpeg (trim, crossfade, fades, gain, then LAME), used by the browser-only build
+- `src/shared/render.ts`, `src/shared/export.ts`: the export without ffmpeg (trim, crossfade, equalizer, fades, gain, then LAME), used by the browser-only build
+- `src/shared/eq.ts`: the equalizer's filters (one set of biquad maths for the browser export and playback, and the matching ffmpeg filters for the desktop export)
 - `bucket/`, `packaging/aur/`: the Scoop manifest and the Arch package, written by the release workflow
 - `scripts/package-manifests.mjs`: writes the AUR, Scoop and winget files for a release
 - `src/renderer/`: the UI (canvas timeline and overview, output list, commands and shortcuts)
