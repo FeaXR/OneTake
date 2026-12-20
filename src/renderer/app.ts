@@ -11,7 +11,7 @@ import { CommandRegistry, formatCombo, Keymap, overridesFrom } from './commands.
 import { GROUPS, ShortcutEditor } from './shortcut-editor.ts';
 import { chooseDestinations, type RuleNaming } from './destinations.ts';
 import { announce, choose, closeContextMenu, firstFocusable, modalOpen, openModal, showContextMenu, showLoading, toast, type ModalHandle } from './dialogs.ts';
-import { h, pathText, setAttr, setHtml, setText } from './dom.ts';
+import { h, hoverTip, pathText, setAttr, setHtml, setText } from './dom.ts';
 import { clamp, Editor, MIN_REGION_SEC, type RegionKind, type Selection, type Tool } from './editor.ts';
 import { icons } from './icons.ts';
 import { Overview } from './overview.ts';
@@ -65,7 +65,7 @@ export class App {
   private readonly recording: RecordingController;
   private readonly rec = {
     button: h('button', { class: 'rec-button', onclick: () => this.commands.run(this.recording.active ? 'rec.stop' : 'rec.start') }),
-    time: h('div', { class: 'rec-time', title: t('tb.recTime.tip') }),
+    time: h('div', { class: 'rec-time' }),
     box: h('div', { class: 'tb-group rec-live hidden' }),
   };
   private readonly status = {
@@ -1553,6 +1553,7 @@ export class App {
     const group = (...els: HTMLElement[]) => h('div', { class: 'tb-group' }, ...els);
     const section = (...els: HTMLElement[]) => h('div', { class: 'tb-section' }, ...els);
 
+    hoverTip(this.rec.time, () => this.recording.elapsedTip);
     this.rec.box.append(
       this.rec.time,
       this.recording.meter.el,
@@ -1685,7 +1686,6 @@ export class App {
     // While recording, the recorded time leads and the playhead clock steps back (see styles).
     document.body.classList.toggle('is-recording', recording);
     setText(this.rec.time, `● ${this.recording.elapsedText}`);
-    setAttr(this.rec.time, 'title', this.recording.elapsedTip);
     document.getElementById('empty-state')!.classList.toggle('hidden', !!ed.info);
     document.getElementById('empty-sub')!.textContent = t('empty.sub', { key: this.keymap.label('file.open') || 'Ctrl+O' });
 

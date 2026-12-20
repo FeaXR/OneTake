@@ -618,6 +618,12 @@ kbd {
 .ctx-menu .key { color: var(--text-faint); font-size: 12px; }
 .ctx-menu hr { border: none; border-top: 1px solid var(--line); margin: 4px 0; }
 
+.tip-pop {
+  position: fixed; z-index: 80; max-width: 320px; pointer-events: none;
+  background: var(--bg-4); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 4px 8px; font-size: 12px; box-shadow: 0 4px 12px var(--shadow);
+}
+
 .toast {
   position: fixed; bottom: 40px; left: 50%; transform: translateX(-50%); z-index: 70;
   background: var(--bg-4); border: 1px solid var(--line); border-radius: var(--radius);

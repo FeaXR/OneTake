@@ -59,3 +59,36 @@ export function setHtml(el: HTMLElement, html: string, label = ''): void {
   el.innerHTML = html;
   if (label) el.append(label);
 }
+
+/**
+ * A tooltip for text that changes while it is read, such as a time left. The browser's own
+ * tooltip shows the title the element had when the pointer arrived and closes if it changes, so
+ * this one works the text out when it appears, after `delay` ms of the pointer resting on the
+ * element, and keeps it until the pointer leaves.
+ */
+export function hoverTip(el: HTMLElement, text: () => string, delay = 500): void {
+  let timer = 0;
+  let tip: HTMLElement | null = null;
+  let watch = 0;
+  const hide = () => {
+    clearTimeout(timer);
+    clearInterval(watch);
+    tip?.remove();
+    tip = null;
+  };
+  el.addEventListener('pointerenter', () => {
+    hide();
+    timer = window.setTimeout(() => {
+      tip = h('div', { class: 'tip-pop', role: 'tooltip' }, text());
+      document.body.append(tip);
+      const r = el.getBoundingClientRect();
+      const width = tip.offsetWidth;
+      tip.style.left = `${Math.max(4, Math.min(r.left + r.width / 2 - width / 2, window.innerWidth - width - 4))}px`;
+      tip.style.top = `${r.bottom + 6}px`;
+      // The element can go away (the recording stops) without the pointer leaving it.
+      watch = window.setInterval(() => !el.offsetParent && hide(), 500);
+    }, delay);
+  });
+  el.addEventListener('pointerleave', hide);
+  el.addEventListener('pointerdown', hide);
+}
