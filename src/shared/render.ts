@@ -1,8 +1,9 @@
 // The export's audio without ffmpeg, for the browser-only build: the same steps as the
-// filter graph in src/main/filtergraph.ts (trim, crossfade-join, fade in and out, gain),
+// filter graph in src/main/filtergraph.ts (trim, crossfade-join, equalizer, fade in and out, gain),
 // computed the way ffmpeg's atrim, acrossfade, afade and volume filters compute them.
+import { EqChain } from './eq.ts';
 import { joinedDuration, keptPieces, type Span } from './plan.ts';
-import type { Cut, FadeCurve, Segment, Settings } from './types.ts';
+import type { Cut, EqSettings, FadeCurve, Segment, Settings } from './types.ts';
 
 /** ffmpeg's fade_gain() (libavfilter/af_afade.c): the gain at `index` of a fade `range` samples long. */
 export function ffmpegFadeGain(curve: FadeCurve, index: number, range: number): number {
@@ -26,6 +27,9 @@ export interface RenderPlan {
   pieces: Span[];
   /** Frames each join overlaps (a linear crossfade). */
   crossfade: number;
+  /** The equalizer, applied to the joined audio before the fades; sample rate is the source's. */
+  eq: EqSettings;
+  sampleRate: number;
   /** Length of the joined audio, in frames. */
   frames: number;
   fadeIn: number;
@@ -50,6 +54,8 @@ export function planSegment(seg: Segment, cuts: readonly Cut[], settings: Settin
     channels,
     pieces,
     crossfade,
+    eq: settings.eq,
+    sampleRate,
     frames,
     fadeIn: settings.fadeInSec > 0 ? frame(settings.fadeInSec) : 0,
     fadeInCurve: settings.fadeInCurve,
@@ -77,6 +83,7 @@ export async function* renderPlan(plan: RenderPlan, read: FrameReader, gain = 1,
     offset += p.end - p.start - xf;
   }
   const last = pieces.length - 1;
+  const eq = new EqChain(plan.eq, plan.sampleRate, channels);
 
   for (let from = 0; from < plan.frames; from += block) {
     const to = Math.min(plan.frames, from + block);
@@ -100,6 +107,8 @@ export async function* renderPlan(plan: RenderPlan, read: FrameReader, gain = 1,
         for (let c = 0; c < channels; c++) out[c][o] += (src[c] ?? src[0])[j] * g;
       }
     }
+
+    eq.process(out);
 
     const fadeEnd = plan.fadeOutStart + plan.fadeOut;
     for (let o = from; o < to; o++) {

@@ -12,13 +12,15 @@ export interface GraphOptions {
   fadeInCurve: FadeCurve;
   fadeOutSec: number;
   fadeOutCurve: FadeCurve;
+  /** ffmpeg filters of the equalizer (see ffmpegEqFilters), applied to the joined audio before the fades. */
+  eqFilters?: string[];
   /** Linear gain to apply last, or null for the measuring pass. */
   gain: number | null;
 }
 
 const num = (v: number) => Number(v.toFixed(6)).toString();
 
-/** Builds an ffmpeg -filter_complex graph: trim pieces, crossfade-join, fade in/out, gain. Output label: [out]. */
+/** Builds an ffmpeg -filter_complex graph: trim pieces, crossfade-join, equalizer, fade in/out, gain. Output label: [out]. */
 export function buildFilterGraph(o: GraphOptions): string {
   if (o.pieces.length === 0) throw codedError('err.noAudioLeft');
   const chains: string[] = [];
@@ -41,7 +43,7 @@ export function buildFilterGraph(o: GraphOptions): string {
     chains.push(`[${current}]anull[j0]`);
   }
 
-  const tail: string[] = [];
+  const tail: string[] = [...(o.eqFilters ?? [])];
   if (o.fadeInSec > 0) tail.push(`afade=t=in:st=0:d=${num(o.fadeInSec)}:curve=${o.fadeInCurve}`);
   if (o.fadeOutSec > 0) {
     const st = Math.max(0, o.length - o.fadeOutSec);

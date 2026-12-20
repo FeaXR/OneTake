@@ -1,3 +1,4 @@
+import { EqChain } from '../shared/eq.ts';
 import { keptPieces } from '../shared/plan.ts';
 import type { Change, Editor } from './editor.ts';
 
@@ -13,6 +14,8 @@ const CACHE_CHUNKS = 96;
 const GAIN_STEP = 64;
 /** Edits while playing are applied after this pause, so a drag does not re-plan every frame. */
 const REPLAN_DELAY_MS = 80;
+/** Frames of audio before a start (or a join) that the equalizer runs over first, so its filters are settled. */
+const EQ_PRIME_FRAMES = CHUNK_FRAMES;
 
 /** A stretch of the file to play, in frames. */
 interface Piece {
@@ -31,6 +34,8 @@ interface Cursor {
   joined: boolean;
   stopFrame: number;
   gain: ((t: number) => number) | null;
+  /** The equalizer's filters and the frame they expect next; a different frame (a start, a join) settles them again. */
+  eq: { chain: EqChain; next: number } | null;
 }
 
 interface Scheduled {
@@ -169,7 +174,7 @@ export class Player {
     const joined = time !== null && frame > fromFrame && index > 0;
     if (joined) time! -= this.crossfadeFrames() / ed.info!.sampleRate;
     const stopFrame = this.stopAt !== null ? Math.round(this.stopAt * ed.info!.sampleRate) : ed.recording ? Infinity : ed.info!.frames;
-    return { pieces, index, frame, time, joined, stopFrame, gain: ed.previewGainCurve() };
+    return { pieces, index, frame, time, joined, stopFrame, gain: ed.previewGainCurve(), eq: null };
   }
 
   private async pump(): Promise<void> {
@@ -212,11 +217,15 @@ export class Player {
 
     const buffer = ctx.createBuffer(data.length, count, rate);
     const gain = this.gainFor(c, piece, count);
-    data.forEach((channel, ch) => {
+    const planes = data.map((channel, ch) => {
       const out = buffer.getChannelData(ch);
       out.set(channel.subarray(offset, offset + count));
-      if (gain) for (let i = 0; i < count; i++) out[i] *= gain[i];
+      return out;
     });
+    // Like the export: the equalizer first, then the fades and crossfades as gain.
+    await this.equalize(c, planes, count, rate);
+    if (generation !== this.generation) return;
+    if (gain) for (const out of planes) for (let i = 0; i < count; i++) out[i] *= gain[i];
 
     // Fell behind (a slow read): leave a gap rather than piling chunks on top of each other.
     if (c.time === null || c.time < ctx.currentTime + 0.005) {
@@ -239,6 +248,47 @@ export class Player {
     } else {
       this.cursor = null;
     }
+  }
+
+  /**
+   * Runs the equalizer over `planes`, the audio from the cursor's frame on. The filters keep
+   * their state from block to block; where playback starts or jumps over a cut they are
+   * settled on the audio just before it first.
+   */
+  private async equalize(c: Cursor, planes: Float32Array[], count: number, rate: number): Promise<void> {
+    const eq = this.editor.settings.eq;
+    if (!eq.enabled) return;
+    if (!c.eq || c.eq.next !== c.frame) {
+      const chain = new EqChain(eq, rate, planes.length);
+      if (chain.empty) return;
+      const from = Math.max(0, c.frame - EQ_PRIME_FRAMES);
+      const before = await this.frames(from, c.frame);
+      chain.process(before);
+      c.eq = { chain, next: c.frame };
+    }
+    c.eq.chain.process(planes);
+    c.eq.next = c.frame + count;
+  }
+
+  /** A copy of frames [from, to) of the file (fewer where it ends), one array per channel. */
+  private async frames(from: number, to: number): Promise<Float32Array[]> {
+    const parts: Float32Array[][] = [];
+    for (let i = Math.floor(from / CHUNK_FRAMES); i * CHUNK_FRAMES < to; i++) {
+      const data = await this.chunk(i);
+      const lo = Math.max(from, i * CHUNK_FRAMES) - i * CHUNK_FRAMES;
+      const hi = Math.min(to - i * CHUNK_FRAMES, data[0]?.length ?? 0);
+      if (hi > lo) parts.push(data.map((ch) => ch.slice(lo, hi)));
+    }
+    const channels = parts[0]?.length ?? 0;
+    return Array.from({ length: channels }, (_, ch) => {
+      const out = new Float32Array(parts.reduce((n, p) => n + p[ch].length, 0));
+      let o = 0;
+      for (const p of parts) {
+        out.set(p[ch], o);
+        o += p[ch].length;
+      }
+      return out;
+    });
   }
 
   /** Playback continues from the current piece into the next one (across a cut). */

@@ -73,6 +73,43 @@ export type AccentSetting = AccentPreset | `#${string}`;
 export const isAccent = (v: unknown): v is AccentSetting =>
   (ACCENTS as readonly unknown[]).includes(v) || (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v));
 
+/** Kinds of parametric EQ band (labels are translated as `eq.type.<name>`). */
+export const EQ_BAND_TYPES = ['highpass', 'lowshelf', 'peak', 'notch', 'highshelf', 'lowpass'] as const;
+export type EqBandType = (typeof EQ_BAND_TYPES)[number];
+
+/** One band of the parametric EQ. `gainDb` is ignored by the high-pass, low-pass and notch types. */
+export interface EqBand {
+  type: EqBandType;
+  enabled: boolean;
+  /** Center, corner or cutoff frequency (Hz). */
+  freq: number;
+  gainDb: number;
+  /** Width: the filter's Q (higher is narrower). */
+  q: number;
+}
+
+/** The equalizer applied to every exported file and to playback. */
+export interface EqSettings {
+  enabled: boolean;
+  bands: EqBand[];
+}
+
+export const EQ_MAX_BANDS = 8;
+export const EQ_FREQ_RANGE = [20, 20000] as const;
+export const EQ_GAIN_RANGE = [-24, 24] as const;
+export const EQ_Q_RANGE = [0.1, 18] as const;
+
+/** Four flat bands to start from: bass shelf, two bells, treble shelf. */
+export const DEFAULT_EQ: EqSettings = {
+  enabled: false,
+  bands: [
+    { type: 'lowshelf', enabled: true, freq: 100, gainDb: 0, q: 0.71 },
+    { type: 'peak', enabled: true, freq: 400, gainDb: 0, q: 1 },
+    { type: 'peak', enabled: true, freq: 2500, gainDb: 0, q: 1 },
+    { type: 'highshelf', enabled: true, freq: 8000, gainDb: 0, q: 0.71 },
+  ],
+};
+
 /** App-wide settings that are the same for every file. */
 export interface Settings {
   language: LanguageSetting;
@@ -84,6 +121,8 @@ export interface Settings {
   fadeOutSec: number;
   fadeOutCurve: FadeCurve;
   fadeMarkerStyle: FadeMarkerStyle;
+  /** Parametric equalizer, applied after the cuts are joined and before the fades and the gain. */
+  eq: EqSettings;
   /** Where "100%" lands, in dBFS. 0 matches classic peak normalization; a little below avoids MP3 overshoot. */
   ceilingDb: number;
   /** Crossfade length used to join the audio on both sides of a cut. */
@@ -119,6 +158,7 @@ export const DEFAULT_SETTINGS: Settings = {
   fadeOutSec: 2,
   fadeOutCurve: 'exp',
   fadeMarkerStyle: 'dashed',
+  eq: DEFAULT_EQ,
   // A little below full scale, so MP3 encoding does not clip on the loudest peaks.
   ceilingDb: -1,
   cutCrossfadeMs: 10,

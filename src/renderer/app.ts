@@ -14,6 +14,7 @@ import { announce, choose, closeContextMenu, firstFocusable, modalOpen, openModa
 import { h, hoverTip, pathText, setAttr, setHtml, setText } from './dom.ts';
 import { clamp, Editor, MIN_REGION_SEC, type RegionKind, type Selection, type Tool } from './editor.ts';
 import { icons } from './icons.ts';
+import { eqEditor } from './eq-editor.ts';
 import { Overview } from './overview.ts';
 import { OutputPanel } from './panel.ts';
 import { PeakPyramid } from './peaks.ts';
@@ -33,7 +34,7 @@ const EDGE_PREVIEW_SEC = 3;
 /** How long the "new version" message stays up. */
 const UPDATE_TOAST_MS = 10000;
 /** The pages of the settings dialog. */
-type SettingsPage = 'interface' | 'export' | 'recording' | 'folders' | 'shortcuts' | 'app';
+type SettingsPage = 'interface' | 'export' | 'eq' | 'recording' | 'folders' | 'shortcuts' | 'app';
 
 const basename = (p: string) => p.replace(/^.*[\\/]/, '');
 const DEVELOPER_NAME = 'Fixr';
@@ -987,6 +988,7 @@ export class App {
       folderRules: ed.settings.folderRules.map((r) => ({ ...r, types: [...r.types] })),
       peakPresets: [...ed.settings.peakPresets],
       bitratePresets: [...ed.settings.bitratePresets],
+      eq: { ...ed.settings.eq, bands: ed.settings.eq.bands.map((b) => ({ ...b })) },
     };
     const num = (value: number, min: number, max: number, step: number, set: (v: number) => void) =>
       h('input', {
@@ -1130,6 +1132,9 @@ export class App {
             defaults,
           ),
         ),
+      ]],
+      ['eq', t('settings.page.eq'), [
+        card(t('eq.title'), ...eqEditor(s.eq)),
       ]],
       ['recording', t('settings.page.recording'), [
         card(t('settings.silence'),

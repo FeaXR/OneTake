@@ -43,6 +43,21 @@ test('filter graph joins pieces with crossfades and applies fades and gain last'
   assert.match(graph, /afade=t=in:st=0:d=0\.5:curve=tri,afade=t=out:st=2\.99:d=1:curve=exp,volume=1\.5:precision=float\[out\]$/);
 });
 
+test('filter graph puts the equalizer after the join and before the fades and gain', () => {
+  const graph = buildFilterGraph({
+    pieces: [{ start: 0, end: 2 }],
+    crossfadeSec: 0.01,
+    length: 2,
+    eqFilters: ['highpass=f=80:t=q:w=0.71:poles=2', 'equalizer=f=1000:t=q:w=1:g=3'],
+    fadeInSec: 0.5,
+    fadeInCurve: 'tri',
+    fadeOutSec: 0,
+    fadeOutCurve: 'tri',
+    gain: null,
+  });
+  assert.match(graph, /\[j0\]highpass=f=80:t=q:w=0\.71:poles=2,equalizer=f=1000:t=q:w=1:g=3,afade=t=in:st=0:d=0\.5:curve=tri\[out\]$/);
+});
+
 test('export writes normalized, cut MP3s', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'sae-test-'));
   try {

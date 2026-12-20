@@ -4,6 +4,7 @@ import { mkdir, rename, rm } from 'node:fs/promises';
 import { joinedDuration, keptPieces, normalizeGain } from '../shared/plan.ts';
 import { outputFilename } from '../shared/validate.ts';
 import type { ExportProgress, ExportRequest, ExportResult, Segment } from '../shared/types.ts';
+import { ffmpegEqFilters } from '../shared/eq.ts';
 import { buildFilterGraph } from './filtergraph.ts';
 import { ffmpegPath } from './ffmpeg.ts';
 import { readWavLayout, type WavLayout } from './wav.ts';
@@ -82,6 +83,7 @@ export async function runExport(
       const report = (phase: ExportProgress['phase'], fraction: number, extra: Partial<ExportProgress> = {}) =>
         onProgress({ index, total: segments.length, filename, phase, fraction, ...extra });
 
+      const eqFilters = ffmpegEqFilters(settings.eq, layout.sampleRate);
       const pieces = keptPieces(seg, req.cuts, xf).map((p) => ({ start: p.start - seg.start, end: p.end - seg.start }));
       const length = joinedDuration(pieces, xf);
       const graph = (gain: number | null) =>
@@ -89,6 +91,7 @@ export async function runExport(
           pieces,
           crossfadeSec: xf,
           length,
+          eqFilters,
           fadeInSec: settings.fadeInSec,
           fadeInCurve: settings.fadeInCurve,
           fadeOutSec: settings.fadeOutSec,

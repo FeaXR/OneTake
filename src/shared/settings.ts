@@ -1,3 +1,4 @@
+import { cleanEq } from './eq.ts';
 import { LANGUAGES } from './i18n/index.ts';
 import { trimDir, type FolderRule } from './naming.ts';
 import { cleanPresets, DEFAULT_BITRATE_PRESETS, DEFAULT_PEAK_PRESETS, isBitrate, isPeakTarget } from './presets.ts';
@@ -15,6 +16,7 @@ export function completeSettings(saved: Partial<Settings> | null): Settings {
   if (!isAccent(s.accent)) s.accent = DEFAULT_SETTINGS.accent;
   if (!isPeakTarget(s.defaultPeakTarget)) s.defaultPeakTarget = DEFAULT_SETTINGS.defaultPeakTarget;
   if (!isBitrate(s.defaultBitrate)) s.defaultBitrate = DEFAULT_SETTINGS.defaultBitrate;
+  s.eq = cleanEq(s.eq);
   s.silenceFloorDb = clampNumber(s.silenceFloorDb, SILENCE_FLOOR_RANGE[0], SILENCE_FLOOR_RANGE[1], DEFAULT_SETTINGS.silenceFloorDb);
   s.silenceHoldSec = clampNumber(s.silenceHoldSec, SILENCE_HOLD_RANGE[0], SILENCE_HOLD_RANGE[1], DEFAULT_SETTINGS.silenceHoldSec);
   return s;
@@ -36,7 +38,7 @@ const PART_KEYS: Record<Exclude<SettingsPart, 'shortcuts'>, (keyof Settings)[]> 
   fileList: ['showSegmentTimes'],
   fades: ['fadeInSec', 'fadeInCurve', 'fadeOutSec', 'fadeOutCurve', 'fadeMarkerStyle'],
   folderRules: ['folderRules', 'lastDestinations'],
-  export: ['ceilingDb', 'cutCrossfadeMs', 'peakPresets', 'bitratePresets', 'defaultPeakTarget', 'defaultBitrate'],
+  export: ['eq', 'ceilingDb', 'cutCrossfadeMs', 'peakPresets', 'bitratePresets', 'defaultPeakTarget', 'defaultBitrate'],
   recording: ['recordFolder', 'recordName', 'recordInput', 'silenceFloorDb', 'silenceHoldSec'],
   updates: ['checkUpdates'],
 };
@@ -106,6 +108,7 @@ export function readSettingsFile(text: string): ReadSettingsFile | null {
     if (picked[key] !== undefined && !(FADE_CURVES as readonly unknown[]).includes(picked[key])) delete picked[key];
   }
   if (picked.fadeMarkerStyle !== undefined && !(FADE_MARKER_STYLES as readonly unknown[]).includes(picked.fadeMarkerStyle)) delete picked.fadeMarkerStyle;
+  if (picked.eq !== undefined) picked.eq = cleanEq(picked.eq);
   if (picked.defaultBitrate !== undefined && !isBitrate(picked.defaultBitrate)) delete picked.defaultBitrate;
   if (picked.defaultPeakTarget !== undefined && !isPeakTarget(picked.defaultPeakTarget)) delete picked.defaultPeakTarget;
   if (Array.isArray(picked.folderRules)) picked.folderRules = picked.folderRules.flatMap(folderRuleOf);
