@@ -33,3 +33,29 @@ export function append(el: Element, children: Child[]): void {
     el.append(typeof c === 'string' ? document.createTextNode(c) : c);
   }
 }
+
+/**
+ * The setters below write only when the value differs. A view that is refreshed often (the
+ * toolbar, every second while recording) must not rewrite what has not changed: replacing an
+ * element's text, markup or title makes the browser close a tooltip that is open on it.
+ */
+export function setText(el: HTMLElement, text: string): void {
+  if (el.textContent === text) return;
+  // Change the text node itself when there is just one, rather than replacing it.
+  const only = el.firstChild;
+  if (only && only === el.lastChild && only.nodeType === Node.TEXT_NODE) only.nodeValue = text;
+  else el.textContent = text;
+}
+
+export function setAttr(el: HTMLElement, name: string, value: string): void {
+  if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+}
+
+/** Replaces the content with `html` (a trusted icon) unless it is the content that was set last. */
+export function setHtml(el: HTMLElement, html: string, label = ''): void {
+  const key = `${html}\0${label}`;
+  if (el.dataset.content === key) return;
+  el.dataset.content = key;
+  el.innerHTML = html;
+  if (label) el.append(label);
+}

@@ -11,7 +11,7 @@ import { CommandRegistry, formatCombo, Keymap, overridesFrom } from './commands.
 import { GROUPS, ShortcutEditor } from './shortcut-editor.ts';
 import { chooseDestinations, type RuleNaming } from './destinations.ts';
 import { announce, choose, closeContextMenu, firstFocusable, modalOpen, openModal, showContextMenu, showLoading, toast, type ModalHandle } from './dialogs.ts';
-import { h, pathText } from './dom.ts';
+import { h, pathText, setAttr, setHtml, setText } from './dom.ts';
 import { clamp, Editor, MIN_REGION_SEC, type RegionKind, type Selection, type Tool } from './editor.ts';
 import { icons } from './icons.ts';
 import { Overview } from './overview.ts';
@@ -1663,30 +1663,29 @@ export class App {
     for (const b of this.toolbarButtons) {
       b.el.disabled = !this.commands.isEnabled(b.command);
       b.el.classList.toggle('active', b.active?.() ?? false);
-      if (b.active) b.el.setAttribute('aria-pressed', String(b.active()));
+      if (b.active) setAttr(b.el, 'aria-pressed', String(b.active()));
       // Icon-only buttons are named by their tip; buttons with text keep their visible name.
-      if (b.el.classList.contains('icon')) b.el.setAttribute('aria-label', b.el.dataset.title ?? '');
+      if (b.el.classList.contains('icon')) setAttr(b.el, 'aria-label', b.el.dataset.title ?? '');
       const key = this.keymap.label(b.command);
-      b.el.title = key ? `${b.el.dataset.title} (${key})` : b.el.dataset.title ?? '';
+      setAttr(b.el, 'title', key ? `${b.el.dataset.title} (${key})` : b.el.dataset.title ?? '');
     }
     const play = this.toolbarButtons.find((b) => b.command === 'play.toggle');
-    if (play) play.el.innerHTML = ed.playing ? icons.pause : icons.play;
+    if (play) setHtml(play.el, ed.playing ? icons.pause : icons.play);
 
-    this.clock.textContent = formatTime(ed.playhead);
+    setText(this.clock, formatTime(ed.playhead));
     const recording = this.recording.active;
     const rb = this.rec.button;
-    rb.innerHTML = recording ? icons.stop : icons.record;
-    rb.append(recording ? t('tb.stop') : t('tb.record'));
+    setHtml(rb, recording ? icons.stop : icons.record, recording ? t('tb.stop') : t('tb.record'));
     rb.classList.toggle('recording', recording);
     rb.disabled = !this.commands.isEnabled(recording ? 'rec.stop' : 'rec.start');
     const recKey = this.keymap.label(recording ? 'rec.stop' : 'rec.start');
     const recTip = recording ? t('tb.stop.tip') : t('tb.record.tip');
-    rb.title = recKey ? `${recTip} (${recKey})` : recTip;
+    setAttr(rb, 'title', recKey ? `${recTip} (${recKey})` : recTip);
     this.rec.box.classList.toggle('hidden', !recording);
     // While recording, the recorded time leads and the playhead clock steps back (see styles).
     document.body.classList.toggle('is-recording', recording);
-    this.rec.time.textContent = `● ${this.recording.elapsedText}`;
-    this.rec.time.title = this.recording.elapsedTip;
+    setText(this.rec.time, `● ${this.recording.elapsedText}`);
+    setAttr(this.rec.time, 'title', this.recording.elapsedTip);
     document.getElementById('empty-state')!.classList.toggle('hidden', !!ed.info);
     document.getElementById('empty-sub')!.textContent = t('empty.sub', { key: this.keymap.label('file.open') || 'Ctrl+O' });
 
@@ -1713,11 +1712,14 @@ export class App {
     else if (ed.tool === 'segment') hint = t('hint.segment');
     else if (ed.tool === 'cut') hint = t('hint.cut');
     else hint = t('hint.select');
-    this.status.hint.textContent = hint;
+    setText(this.status.hint, hint);
 
     const name = ed.wavPath ? basename(ed.wavPath) : null;
-    document.title = `${name ? `${name}${ed.dirty ? ' •' : ''} — ` : ''}${t('app.name')}`;
-    window.studio.setTitle(document.title);
+    const title = `${name ? `${name}${ed.dirty ? ' •' : ''} — ` : ''}${t('app.name')}`;
+    if (document.title !== title) {
+      document.title = title;
+      window.studio.setTitle(title);
+    }
   }
 
   // ---------- Global events ----------

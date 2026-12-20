@@ -89,10 +89,13 @@ export class RecordingController {
     return this.lengthSec === null ? elapsed : `${elapsed} / ${formatTime(this.lengthSec, 0)}`;
   }
 
-  /** The toolbar time's tooltip: with a set length, how long is left. */
+  /**
+   * The toolbar time's tooltip: with a set length, how long is left, in steps of 10 seconds. The
+   * browser closes a tooltip when its text changes, so it must not change every second.
+   */
   get elapsedTip(): string {
     if (this.lengthSec === null || !this.active) return t('tb.recTime.tip');
-    const left = Math.max(0, this.lengthSec - this.editor.duration);
+    const left = Math.max(0, Math.ceil((this.lengthSec - this.editor.duration) / 10) * 10);
     return t('tb.recTime.leftTip', { left: formatTime(left, 0), length: formatTime(this.lengthSec, 0) });
   }
 
