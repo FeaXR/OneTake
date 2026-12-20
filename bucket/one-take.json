@@ -1,13 +1,13 @@
 {
-  "version": "2.6.2",
+  "version": "2.6.3",
   "description": "Record or open one long WAV and cut it into faded, peak-normalized MP3 files.",
   "homepage": "https://github.com/FeaXR/OneTake",
   "license": "MIT",
   "notes": "Settings and sessions are kept in %APPDATA%\\One Take and Documents\\One Take, so they survive updates and uninstalling.",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/FeaXR/OneTake/releases/download/v2.6.2/One-Take-Setup-2.6.2.exe#/dl.7z",
-      "hash": "20a98b14280ddf3c261eff41836e86f214bbd46a7a0a261431ab85df6931e165"
+      "url": "https://github.com/FeaXR/OneTake/releases/download/v2.6.3/One-Take-Setup-2.6.3.exe#/dl.7z",
+      "hash": "0e6cdf0dfb0eb14e1ebf65ec9a2715fdbc6ed3eed99d04a16bea7d2b9d8486ad"
     }
   },
   "installer": {
