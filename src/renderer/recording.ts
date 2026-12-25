@@ -1,7 +1,7 @@
 import { formatNumber, getLanguage, t, translateCodes } from '../shared/i18n/index.ts';
 import { formatTime } from '../shared/time.ts';
 import { freeName, parseDuration, withWav, type CliCommand } from '../shared/cli.ts';
-import { expandName, type DueRecording } from '../shared/schedule.ts';
+import { atClock, expandName, type DueRecording } from '../shared/schedule.ts';
 import type { AudioInfo } from '../shared/types.ts';
 import { filenameProblem } from '../shared/validate.ts';
 import type { CaptureBlock } from './capture-worklet.ts';
@@ -336,12 +336,17 @@ export class RecordingController {
     const problem = filenameProblem(name.replace(/\.wav$/i, ''));
     if (problem) throw new Error(t(problem.key, problem.params));
 
-    const input = await this.openCommandInput(command);
+    let input = await this.openCommandInput(command);
     if (due) {
       toast(t('toast.schedWaiting', { name: name.replace(/\.wav$/i, '') }), 'info', Math.max(0, due.start - Date.now()));
-      await new Promise((resolve) => setTimeout(resolve, due.start - Date.now()));
+      await new Promise<void>((resolve) => atClock(due.start, resolve));
       // Someone may have used the window meanwhile.
-      if (this.active || !this.capture) throw new Error(t('err.alreadyRecording'));
+      if (this.active) throw new Error(t('err.alreadyRecording'));
+      // The computer slept while waiting, or the input went away: it may be back by now.
+      if (!this.capture || Date.now() - due.start > LATE_MS) {
+        this.closeDialog?.();
+        input = await this.openCommandInput(command);
+      }
       if (!(await this.host.saveIfDirty())) throw new Error(t('cli.saveFailed'));
     }
     const late = !!due && Date.now() - due.start > LATE_MS;
@@ -367,9 +372,10 @@ export class RecordingController {
 
   /**
    * Opens the input a command asks for; returns its name. Right after waking up an interface can
-   * take a while to appear, so a scheduled recording keeps trying for a minute past its start.
+   * take a while to appear, so a scheduled recording keeps trying for a minute (at least until a minute past its start).
    */
   private async openCommandInput(command: Extract<CliCommand, { kind: 'record' }>): Promise<string> {
+    const giveUp = Math.max(command.due?.start ?? 0, Date.now()) + INPUT_WAIT_MS;
     for (;;) {
       try {
         const inputs = await listInputs(this.editor.settings.recordInput);
@@ -381,7 +387,7 @@ export class RecordingController {
         this.capture = await InputCapture.open(input.id, (b) => this.onBlock(b), () => void this.onInputLost());
         return input.label;
       } catch (err) {
-        if (!command.due || Date.now() > command.due.start + INPUT_WAIT_MS) throw err;
+        if (!command.due || Date.now() > giveUp) throw err;
         await new Promise((resolve) => setTimeout(resolve, INPUT_RETRY_MS));
       }
     }

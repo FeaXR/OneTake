@@ -17,6 +17,8 @@ export interface Job {
   command: string[];
   /** Wake the computer for it, where the system's scheduler does that itself. */
   wake: boolean;
+  /** Windows: a second start, which wakes a computer put to sleep after the first. */
+  again?: Trigger;
 }
 
 export interface Backend {
@@ -230,25 +232,26 @@ export function windowsWord(arg: string): string {
 
 const localStamp = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${[d.getHours(), d.getMinutes(), d.getSeconds()].map(pad2).join(':')}`;
 
+function taskTrigger(trigger: Trigger): string {
+  if (trigger.kind === 'once') {
+    return `<TimeTrigger><StartBoundary>${localStamp(new Date(trigger.at))}</StartBoundary><Enabled>true</Enabled></TimeTrigger>`;
+  }
+  const names = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const by = trigger.kind === 'weekly'
+    ? `<ScheduleByWeek><DaysOfWeek>${trigger.weekdays.map((d) => `<${names[d]} />`).join('')}</DaysOfWeek><WeeksInterval>1</WeeksInterval></ScheduleByWeek>`
+    : `<ScheduleByMonth><DaysOfMonth>${trigger.days.map((d) => `<Day>${d}</Day>`).join('')}</DaysOfMonth><Months>${months.map((m) => `<${m} />`).join('')}</Months></ScheduleByMonth>`;
+  // The date only says from when on it counts; the time is the one it starts at.
+  return `<CalendarTrigger><StartBoundary>2026-01-01T${clockText(trigger.clock)}</StartBoundary><Enabled>true</Enabled>${by}</CalendarTrigger>`;
+}
+
 /**
  * The task's definition. It runs in the signed-in user's session (recording needs one), also on
  * battery, wakes the computer, and is started late when its time was missed. Priority 4 is a
  * normal one: Task Scheduler's own default (7) would start the app, and so the recording, below normal.
  */
 export function taskXml(job: Job, user: string): string {
-  const { trigger } = job;
-  let when: string;
-  if (trigger.kind === 'once') {
-    when = `<TimeTrigger><StartBoundary>${localStamp(new Date(trigger.at))}</StartBoundary><Enabled>true</Enabled></TimeTrigger>`;
-  } else {
-    const names = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-    const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-    const by = trigger.kind === 'weekly'
-      ? `<ScheduleByWeek><DaysOfWeek>${trigger.weekdays.map((d) => `<${names[d]} />`).join('')}</DaysOfWeek><WeeksInterval>1</WeeksInterval></ScheduleByWeek>`
-      : `<ScheduleByMonth><DaysOfMonth>${trigger.days.map((d) => `<Day>${d}</Day>`).join('')}</DaysOfMonth><Months>${months.map((m) => `<${m} />`).join('')}</Months></ScheduleByMonth>`;
-    // The date only says from when on it counts; the time is the one it starts at.
-    when = `<CalendarTrigger><StartBoundary>2026-01-01T${clockText(trigger.clock)}</StartBoundary><Enabled>true</Enabled>${by}</CalendarTrigger>`;
-  }
+  const when = [job.trigger, ...(job.again ? [job.again] : [])].map(taskTrigger).join('');
   const [program, ...args] = job.command;
   return `<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">

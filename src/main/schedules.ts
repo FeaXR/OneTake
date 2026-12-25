@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { CliCommand } from '../shared/cli.ts';
 import { getLanguage } from '../shared/i18n/index.ts';
 import {
-  dueOccurrence, expandName, isPast, isScheduleId, nextOccurrences, triggerFor,
+  atClock, dueOccurrence, expandName, isPast, isScheduleId, nextOccurrences, triggerFor, WAKE_AGAIN_SEC,
   type EventTemplate, type Occurrence, type Schedule, type ScheduleRun, type ScheduleState, type WakeStatus,
 } from '../shared/schedule.ts';
 import type { Backend, Job } from './os-schedule.ts';
@@ -71,7 +71,7 @@ export class Schedules {
   private system: Promise<{ backend: Backend | null; waker: Waker }> | null = null;
   private problem: string | null = null;
   /** Recordings waiting for their start, by schedule. */
-  private readonly holds = new Map<string, { timer: ReturnType<typeof setTimeout>; key: string }>();
+  private readonly holds = new Map<string, { cancel: () => void; key: string }>();
   /** Runs handed to a window that has not said yet how it went. */
   private readonly started = new Set<string>();
 
@@ -161,12 +161,12 @@ export class Schedules {
         await this.write(data);
         return false;
       }
-      this.hold(s, due, key, due.start - HAND_OVER_MS - now);
+      this.hold(s, due, key);
       return true;
     });
   }
 
-  private hold(s: Schedule, due: Occurrence, key: string, delay: number): void {
+  private hold(s: Schedule, due: Occurrence, key: string): void {
     const go = () => {
       this.holds.delete(s.id);
       this.started.add(key);
@@ -178,8 +178,12 @@ export class Schedules {
       });
       this.o.onHold(this.holding);
     };
-    if (delay <= 0) return go();
-    this.holds.set(s.id, { key, timer: setTimeout(go, delay) });
+    const now = this.now();
+    // Put to sleep from now on, the computer needs another wake-up: the one that started the app is used up.
+    const wakes = [due.start - WAKE_AGAIN_SEC * 1000, due.start].filter((time) => time > now + 1000);
+    if (wakes.length) void this.tools().then(({ waker }) => waker.wakeAgain?.(s.id, wakes)).catch((err: Error) => console.error(`One Take: ${err.message}`));
+    if (due.start - HAND_OVER_MS <= now) return go();
+    this.holds.set(s.id, { key, cancel: atClock(due.start - HAND_OVER_MS, go, this.now) });
     this.o.onHold(true);
   }
 
@@ -187,7 +191,8 @@ export class Schedules {
   private release(id: string): void {
     const hold = this.holds.get(id);
     if (!hold) return;
-    clearTimeout(hold.timer);
+    hold.cancel();
+    void this.tools().then(({ waker }) => waker.wakeAgain?.(id, [])).catch(() => {});
     this.holds.delete(id);
     this.o.onHold(this.holding);
   }
@@ -249,7 +254,11 @@ export class Schedules {
     const now = this.now();
     const jobs: Job[] = enabled
       .filter((s) => nextOccurrences(s, now).length)
-      .map((s) => ({ id: s.id, title: s.event ? `${s.event.name}: ${s.name}` : s.name, trigger: triggerFor(s), command: this.o.command(s.id), wake }));
+      .map((s) => ({
+        id: s.id, title: s.event ? `${s.event.name}: ${s.name}` : s.name, trigger: triggerFor(s), command: this.o.command(s.id), wake,
+        // Elsewhere the waker sees to the second wake-up.
+        ...(backend.name === 'schtasks' ? { again: triggerFor(s, WAKE_AGAIN_SEC) } : {}),
+      }));
     // cron entries carry the way to the desktop, which can change with every sign-in.
     const desktop = backend.name === 'cron' ? [process.env.DISPLAY, process.env.WAYLAND_DISPLAY, process.env.XAUTHORITY] : [];
     const signature = (job: Job) => createHash('sha1').update(JSON.stringify([job, desktop])).digest('hex');
@@ -261,7 +270,10 @@ export class Schedules {
     await this.writeFile(this.appliedFile, next);
 
     if (waker.setTimes && wake) {
-      const times = enabled.flatMap((s) => nextOccurrences(s, now + 2 * 60_000, WAKE_AHEAD).map((o) => o.start - 60_000 - WAKE_BEFORE_MS));
+      const times = enabled
+        .flatMap((s) => nextOccurrences(s, now, WAKE_AHEAD))
+        .flatMap((o) => [o.start - 60_000 - WAKE_BEFORE_MS, o.start - WAKE_AGAIN_SEC * 1000, o.start])
+        .filter((time) => time > now + 5000);
       next.wakes = await waker.setTimes(times, applied.wakes);
       await this.writeFile(this.appliedFile, next);
     }

@@ -23,6 +23,7 @@ function setup(ctx: TestContext, fail = false) {
   const applies: [string[], string[]][] = [];
   const dispatched: CliCommand[] = [];
   const trouble: ScheduleRun[] = [];
+  const wakes: [string, number[]][] = [];
   let program = '/opt/one-take';
   const create = () => new Schedules({
     dir,
@@ -36,7 +37,7 @@ function setup(ctx: TestContext, fail = false) {
         add.forEach((j) => jobs.set(j.id, j));
       },
     }),
-    waker: () => ({ status: async () => ({ state: 'ready' }), setUp: async () => {} }),
+    waker: () => ({ status: async () => ({ state: 'ready' }), setUp: async () => {}, wakeAgain: async (id, times) => void wakes.push([id, times]) }),
     command: (id) => [program, '--run-scheduled', id],
     platform: 'linux',
     dispatch: (c) => dispatched.push(c),
@@ -46,7 +47,7 @@ function setup(ctx: TestContext, fail = false) {
     noBackendText: () => 'none',
     now: () => clock.now,
   });
-  return { dir, clock, jobs, applies, dispatched, trouble, create, move: () => (program = '/new/one-take') };
+  return { dir, clock, jobs, applies, dispatched, trouble, wakes, create, move: () => (program = '/new/one-take') };
 }
 
 test('the system has one entry per enabled schedule, and only changes are applied', async (ctx) => {
@@ -131,6 +132,23 @@ test('one that starts within a minute is held by the app, and a change lets go o
   assert.equal(s.dispatched.length, 1);
   assert.equal((s.dispatched[0] as { name?: string }).name, 'other');
   assert.equal(service.holding, false);
+});
+
+test('put to sleep after the app was started: woken again, and the time asleep counts', async (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] });
+  const s = setup(ctx);
+  const service = s.create();
+  await service.save([schedule()]);
+  s.clock.now = at(27, 18, 59);
+  assert.equal(await service.start('abc1'), true);
+  await service.state();
+  assert.deepEqual(s.wakes, [['abc1', [at(27, 18, 59, 40), at(27, 19)]]]);
+  ctx.mock.timers.tick(6000);
+  assert.equal(s.dispatched.length, 0);
+  // Asleep: the clock goes on, timers do not.
+  s.clock.now = at(27, 19, 0, 24);
+  ctx.mock.timers.tick(1000);
+  assert.equal(s.dispatched.length, 1);
 });
 
 test('a removed schedule does not start', async (ctx) => {

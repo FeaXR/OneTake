@@ -121,6 +121,23 @@ export interface Occurrence {
 const DAY_SEC = 86400;
 /** The system starts the app this long before the recording: time to wake up, load and open the input. */
 export const START_EARLY_SEC = 60;
+/** A second wake-up this long before the recording, for a computer put to sleep after the first. */
+export const WAKE_AGAIN_SEC = 20;
+/** Longest single timer while waiting for a time: timers stand still while the computer sleeps, the clock does not. */
+const CLOCK_CHECK_MS = 1000;
+
+/** Calls `go` when the clock reaches `time`, also when the computer slept meanwhile. Returns a function that cancels it. */
+export function atClock(time: number, go: () => void, now: () => number = Date.now): () => void {
+  let timer: ReturnType<typeof setTimeout>;
+  const check = () => {
+    const left = time - now();
+    if (left <= 0) go();
+    else timer = setTimeout(check, Math.min(left, CLOCK_CHECK_MS));
+  };
+  timer = setTimeout(check, Math.min(Math.max(0, time - now()), CLOCK_CHECK_MS));
+  return () => clearTimeout(timer);
+}
+
 /** How far ahead of its start a recording counts as due (launchd and cron only know whole minutes). */
 const DUE_AHEAD_MS = 150_000;
 /** The longest an event may run on after its start. */
@@ -215,12 +232,12 @@ export type Trigger =
  * day it can be is listed, as that depends on the month's length. The app checks what is due
  * when it is started, so an extra start does nothing.
  */
-export function triggerFor(s: Timed): Trigger {
+export function triggerFor(s: Timed, earlySec = START_EARLY_SEC): Trigger {
   if (s.repeat.kind === 'once') {
     const day = parseDay(s.repeat.date);
-    return { kind: 'once', at: (day ? occurrenceOn(s, day)!.start : 0) - START_EARLY_SEC * 1000 };
+    return { kind: 'once', at: (day ? occurrenceOn(s, day)!.start : 0) - earlySec * 1000 };
   }
-  const total = (parseClock(s.time) ?? 0) + s.offsetSec - s.leadSec - START_EARLY_SEC;
+  const total = (parseClock(s.time) ?? 0) + s.offsetSec - s.leadSec - earlySec;
   const shift = Math.floor(total / DAY_SEC);
   const clock = total - shift * DAY_SEC;
   const sorted = (list: number[]) => [...new Set(list)].sort((a, b) => a - b);

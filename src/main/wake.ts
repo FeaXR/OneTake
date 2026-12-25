@@ -5,12 +5,14 @@
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import type { WakeStatus } from '../shared/schedule.ts';
-import { run, shellWord, type Backend, type Run } from './os-schedule.ts';
+import { onCalendar, run, shellWord, type Backend, type Run } from './os-schedule.ts';
 
 export interface Waker {
   status(): Promise<WakeStatus>;
   /** The one-time setup; the system asks for an administrator's password. Fails when that is declined. */
   setUp(): Promise<void>;
+  /** Wakes the computer at these times (ms) for a schedule whose own start is already over; none cancels. */
+  wakeAgain?(id: string, times: number[]): Promise<void>;
   /** Sets the times to wake at (ms) and drops the `old` ones no longer wanted. Returns those now set, for the next call. */
   setTimes?(times: number[], old: string[]): Promise<string[]>;
 }
@@ -44,6 +46,16 @@ function systemdWaker(exec: Run): Waker {
     },
     async setUp() {
       await exec('pkexec', ['sh', '-c', SYSTEMD_SETUP]);
+    },
+    async wakeAgain(id, times) {
+      const unit = `one-take-wake-${id}`;
+      await exec('systemctl', ['--user', 'stop', `${unit}.timer`]).catch(() => '');
+      if (!times.length || (await this.status()).state !== 'ready') return;
+      // Starts nothing: the app is open and goes by the clock. Gone by itself after the last time.
+      await exec('systemd-run', [
+        '--user', '--collect', '--quiet', `--unit=${unit}`, ...times.map((at) => `--on-calendar=${onCalendar({ kind: 'once', at })}`),
+        '--timer-property=WakeSystem=true', '--timer-property=AccuracySec=1s', 'true',
+      ]);
     },
   };
 }

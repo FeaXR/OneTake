@@ -8,7 +8,7 @@ import {
   type Job, type Run,
 } from './os-schedule.ts';
 import type { Trigger } from '../shared/schedule.ts';
-import { hasWakeAlarm, macWaker, pmsetTime, sudoRule, wakeTimerValues, windowsWaker } from './wake.ts';
+import { hasWakeAlarm, macWaker, wakerFor, pmsetTime, sudoRule, wakeTimerValues, windowsWaker } from './wake.ts';
 
 const once: Trigger = { kind: 'once', at: new Date(2026, 11, 27, 18, 59, 5).getTime() };
 const weekly: Trigger = { kind: 'weekly', weekdays: [0, 3], clock: 18 * 3600 + 59 * 60 };
@@ -156,6 +156,23 @@ test('wake rights are read from the capabilities', () => {
   assert.equal(hasWakeAlarm('Name:\tsystemd\nCapEff:\t0000000800000000\n'), true);
   assert.equal(hasWakeAlarm('Name:\tsystemd\nCapEff:\t0000000000000000\n'), false);
   assert.equal(hasWakeAlarm(''), false);
+});
+
+test('systemd: a second wake-up for a recording whose timer is already over', { skip: !existsSync('/proc/1/status') || !hasWakeAlarm(readFileSync('/proc/1/status', 'utf8')) }, async () => {
+  const { calls, exec } = recorder((line) => (line.startsWith('busctl') ? 'u 1' : ''));
+  const waker = wakerFor(systemdBackend('ns', exec), exec);
+  await waker.wakeAgain!('abc1', []);
+  assert.deepEqual(calls, ['systemctl --user stop one-take-wake-abc1.timer']);
+  // Process 1 stands in for the user's service manager.
+  calls.length = 0;
+  await waker.wakeAgain!('abc1', [new Date(2026, 11, 27, 18, 59, 40).getTime(), new Date(2026, 11, 27, 19).getTime()]);
+  assert.equal(calls.at(-1), 'systemd-run --user --collect --quiet --unit=one-take-wake-abc1 --on-calendar=2026-12-27 18:59:40 --on-calendar=2026-12-27 19:00:00 --timer-property=WakeSystem=true --timer-property=AccuracySec=1s true');
+});
+
+test('Windows: a second start wakes a computer put to sleep after the first', () => {
+  const xml = taskXml(job(once, { again: { kind: 'once', at: new Date(2026, 11, 27, 18, 59, 45).getTime() } }), 'PC\\me');
+  assert.equal(xml.match(/<TimeTrigger>/g)!.length, 2);
+  assert.match(xml, /T18:59:05<.*T18:59:45</);
 });
 
 test('Mac: only changed wake times are set, and a missing sudo rule is noticed', async () => {
