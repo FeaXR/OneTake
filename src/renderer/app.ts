@@ -1,6 +1,6 @@
 import { formatNumber, getLanguage, LANGUAGES, resolveLanguage, t, translateCodes, type LanguageSetting, type MessageKey } from '../shared/i18n/index.ts';
 import { amPmTextFor, expandTemplate, formatDate, highestNumber, recordingDate, ruleFor, ruleOwning, trimDir, usesToken, type FolderRule } from '../shared/naming.ts';
-import { importSettings, readSettingsFile, settingsFile, SETTINGS_PARTS, type SettingsFile, type SettingsPart } from '../shared/settings.ts';
+import { importSettings, PLAN_PARTS, readSettingsFile, settingsFile, SETTINGS_PARTS, type SettingsFile, type SettingsPart } from '../shared/settings.ts';
 import { recordingStart } from '../shared/subfolders.ts';
 import { formatPeak, MIN_PEAK_PERCENT, MP3_BITRATES, NO_NORMALIZE, peakFromPercent, presetChoices } from '../shared/presets.ts';
 import { SILENCE_FLOOR_RANGE, SILENCE_HOLD_RANGE } from '../shared/silence.ts';
@@ -1188,8 +1188,8 @@ export class App {
         card(t('settings.backup'),
           h('div', { class: 'form-note' }, t('settings.backup.note')),
           h('div', { class: 'inline' },
-            h('button', { onclick: () => void this.exportSettings(s, overridesFrom(shortcuts.result())) }, t('settings.backup.export')),
-            h('button', { onclick: () => void this.importSettings(m.close) }, t('settings.backup.import')),
+            h('button', { onclick: () => void this.exportSettings(s, overridesFrom(shortcuts.result()), schedulePage) }, t('settings.backup.export')),
+            h('button', { onclick: () => void this.importSettings(m.close, schedulePage) }, t('settings.backup.import')),
           ),
         ),
         card(t('settings.about'),
@@ -1311,28 +1311,37 @@ export class App {
   }
 
   /** Saves the chosen parts of the settings shown in the dialog to a file. */
-  private async exportSettings(s: Settings, overrides: Record<string, string[]>): Promise<void> {
-    const parts = await chooseSettingsParts(t('dlg.exportSettings.title'), t('dlg.exportSettings.message'), t('dlg.exportSettings.confirm'), new Set(SETTINGS_PARTS));
-    if (parts) saveSettingsFile(settingsFile(s, overrides, this.version, parts));
+  private async exportSettings(s: Settings, overrides: Record<string, string[]>, schedule: SchedulePage | null): Promise<void> {
+    const plans = await schedule?.plans() ?? { templates: [], schedules: [] };
+    // Nothing scheduled: nothing to choose.
+    const offered = SETTINGS_PARTS.filter((p) => !isPlanPart(p) || plans[p].length);
+    const parts = await chooseSettingsParts(t('dlg.exportSettings.title'), t('dlg.exportSettings.message'), t('dlg.exportSettings.confirm'), offered);
+    if (parts) saveSettingsFile(settingsFile(s, overrides, this.version, parts, plans));
   }
 
   /**
    * Replaces the chosen parts of the settings and key bindings with those in a file exported
-   * from this or another computer. Closes the settings dialog (`closeSettings`) when it does.
+   * from this or another computer; templates and schedules are added to those here. Closes the
+   * settings dialog (`closeSettings`) when it does.
    */
-  private async importSettings(closeSettings: () => void): Promise<void> {
+  private async importSettings(closeSettings: () => void, schedule: SchedulePage | null): Promise<void> {
     const file = await pickJsonFile();
     if (!file) return;
     const read = readSettingsFile(await file.text());
     if (!read) return toast(t('toast.settingsImportInvalid', { name: file.name }), 'error');
-    const parts = await chooseSettingsParts(t('dlg.importSettings.title'), t('dlg.importSettings.message', { name: file.name }), t('dlg.importSettings.confirm'), read.parts);
+    const parts = await chooseSettingsParts(t('dlg.importSettings.title'), t('dlg.importSettings.message', { name: file.name }), t('dlg.importSettings.confirm'),
+      SETTINGS_PARTS.filter((p) => schedule || !isPlanPart(p)), read.parts);
     if (!parts) return;
     const imported = importSettings(read, this.editor.settings, parts);
+    let tell: (() => Promise<void>) | undefined;
     try {
+      tell = await schedule?.importPlans({ templates: parts.has('templates') ? read.plans.templates : [], schedules: parts.has('schedules') ? read.plans.schedules : [] });
       await this.applySettings(imported.settings, imported.shortcuts ?? await window.studio.getShortcutOverrides());
     } catch (err) {
       return toast(t('toast.settingsImportFailed', { error: errorText(err) }), 'error');
     }
+    // Before the settings close: a new language loads the page again.
+    await tell?.();
     closeSettings();
     toast(t('toast.settingsImported'));
     await this.afterSettingsSaved();
@@ -1864,13 +1873,17 @@ const PART_LABELS: Record<SettingsPart, MessageKey> = {
   recording: 'settings.backup.recording',
   updates: 'settings.updates',
   shortcuts: 'settings.shortcuts',
+  templates: 'sched.templates',
+  schedules: 'sched.title',
 };
+const isPlanPart = (part: SettingsPart): part is (typeof PLAN_PARTS)[number] => (PLAN_PARTS as readonly SettingsPart[]).includes(part);
 
 /**
- * Asks which parts of the settings to export or import, one checkbox each. Parts not in
- * `available` (not in the file being imported) are greyed out. Null when cancelled.
+ * Asks which of the `offered` parts of the settings to export or import, one checkbox each. For an
+ * import, parts not in the file (`inFile`) are greyed out, and scheduled recordings are left
+ * unticked: on a second computer both would record. Null when cancelled.
  */
-function chooseSettingsParts(title: string, message: string, confirm: string, available: Set<SettingsPart>): Promise<Set<SettingsPart> | null> {
+function chooseSettingsParts(title: string, message: string, confirm: string, offered: SettingsPart[], inFile?: Set<SettingsPart>): Promise<Set<SettingsPart> | null> {
   return new Promise((resolve) => {
     let result: Set<SettingsPart> | null = null;
     const m = openModal(title, { onClose: () => resolve(result) });
@@ -1884,12 +1897,14 @@ function chooseSettingsParts(title: string, message: string, confirm: string, av
     }, confirm);
     const update = () => (ok.disabled = ![...checks.values()].some((c) => c.checked));
     const list = h('div', { class: 'part-list' });
-    for (const part of SETTINGS_PARTS) {
-      const has = available.has(part);
-      const check = h('input', { type: 'checkbox', checked: has, disabled: !has, onchange: update });
+    for (const part of offered) {
+      const has = !inFile || inFile.has(part);
+      const check = h('input', { type: 'checkbox', checked: has && !(inFile && part === 'schedules'), disabled: !has, onchange: update });
+      const note = !has ? t('settings.backup.notInFile')
+        : inFile && isPlanPart(part) ? t(part === 'schedules' ? 'settings.backup.addedSchedules' : 'settings.backup.added') : null;
       checks.set(part, check);
-      list.append(h('label', { class: has ? 'part' : 'part missing' }, check, t(PART_LABELS[part]),
-        has ? null : h('span', { class: 'form-note' }, t('settings.backup.notInFile'))));
+      list.append(h('label', { class: has ? 'part' : 'part missing' }, check, h('span', { class: 'part-name' }, t(PART_LABELS[part])),
+        note && h('span', { class: 'form-note' }, note)));
     }
     m.body.append(h('div', {}, message), list);
     m.foot.append(h('button', { onclick: () => m.close() }, t('btn.cancel')), ok);

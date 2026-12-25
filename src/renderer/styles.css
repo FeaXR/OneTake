@@ -401,6 +401,7 @@ button.token-chip { font-family: 'Cascadia Mono', Consolas, monospace; font-size
 .part-list { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
 .part { display: flex; align-items: baseline; gap: 8px; }
 .part.missing { opacity: 0.5; }
+.part-name { flex: none; }
 .segmented.override button.active { box-shadow: inset 0 0 0 1.5px var(--warn); }
 .naming-rule { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; align-items: center; }
 

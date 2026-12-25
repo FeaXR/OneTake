@@ -2,6 +2,7 @@ import { cleanEq } from './eq.ts';
 import { LANGUAGES } from './i18n/index.ts';
 import { trimDir, type FolderRule } from './naming.ts';
 import { cleanPresets, DEFAULT_BITRATE_PRESETS, DEFAULT_PEAK_PRESETS, isBitrate, isPeakTarget } from './presets.ts';
+import { readSchedules, readTemplates, type EventTemplate, type Schedule } from './schedule.ts';
 import { SILENCE_FLOOR_RANGE, SILENCE_HOLD_RANGE } from './silence.ts';
 import { DEFAULT_SETTINGS, FADE_CURVES, FADE_MARKER_STYLES, isAccent, THEMES, type Project, type Settings } from './types.ts';
 
@@ -28,11 +29,18 @@ export const isProject = (p: Project | null): p is Project => !!p && p.version =
 export const SETTINGS_FILE_KIND = 'one-take-settings';
 
 /** The parts of a settings file that can be exported and imported on their own. */
-export const SETTINGS_PARTS = ['language', 'theme', 'fileList', 'fades', 'folderRules', 'export', 'recording', 'updates', 'shortcuts'] as const;
+export const SETTINGS_PARTS = ['language', 'theme', 'fileList', 'fades', 'folderRules', 'export', 'recording', 'updates', 'shortcuts', 'templates', 'schedules'] as const;
 export type SettingsPart = (typeof SETTINGS_PARTS)[number];
 
-/** The settings in each part; the key bindings are the 'shortcuts' part. */
-const PART_KEYS: Record<Exclude<SettingsPart, 'shortcuts'>, (keyof Settings)[]> = {
+/** The parts for scheduled recordings, which only the desktop app has. An import adds to them; it replaces the others. */
+export const PLAN_PARTS = ['templates', 'schedules'] as const satisfies readonly SettingsPart[];
+export interface Plans {
+  templates: EventTemplate[];
+  schedules: Schedule[];
+}
+
+/** The settings in each part; the key bindings and the scheduled recordings are kept apart from them. */
+const PART_KEYS: Record<Exclude<SettingsPart, 'shortcuts' | (typeof PLAN_PARTS)[number]>, (keyof Settings)[]> = {
   language: ['language'],
   theme: ['theme', 'accent'],
   fileList: ['showSegmentTimes'],
@@ -43,7 +51,7 @@ const PART_KEYS: Record<Exclude<SettingsPart, 'shortcuts'>, (keyof Settings)[]> 
   updates: ['checkUpdates'],
 };
 
-/** What "Export settings" writes: the chosen parts of the settings and the changed key bindings. */
+/** What "Export settings" writes: the chosen parts of the settings, the changed key bindings and the scheduled recordings. */
 export interface SettingsFile {
   kind: typeof SETTINGS_FILE_KIND;
   version: 1;
@@ -52,10 +60,14 @@ export interface SettingsFile {
   settings: Partial<Settings>;
   /** The key bindings that differ from the defaults; left out when that part was not chosen. */
   shortcuts?: Record<string, string[]>;
+  templates?: EventTemplate[];
+  schedules?: Schedule[];
 }
 
 /** A settings file with only the `parts` chosen. */
-export function settingsFile(settings: Settings, shortcuts: Record<string, string[]>, app: string, parts: Iterable<SettingsPart> = SETTINGS_PARTS): SettingsFile {
+export function settingsFile(
+  settings: Settings, shortcuts: Record<string, string[]>, app: string, parts: Iterable<SettingsPart> = SETTINGS_PARTS, plans: Plans = { templates: [], schedules: [] },
+): SettingsFile {
   const chosen = new Set(parts);
   const picked: Partial<Record<keyof Settings, unknown>> = {};
   for (const [part, keys] of Object.entries(PART_KEYS) as [SettingsPart, (keyof Settings)[]][]) {
@@ -63,6 +75,7 @@ export function settingsFile(settings: Settings, shortcuts: Record<string, strin
   }
   const file: SettingsFile = { kind: SETTINGS_FILE_KIND, version: 1, app, settings: picked as Partial<Settings> };
   if (chosen.has('shortcuts')) file.shortcuts = shortcuts;
+  for (const part of PLAN_PARTS) if (chosen.has(part) && plans[part].length) Object.assign(file, { [part]: plans[part] });
   return file;
 }
 
@@ -73,6 +86,7 @@ export interface ReadSettingsFile {
   parts: Set<SettingsPart>;
   settings: Partial<Settings>;
   shortcuts: Record<string, string[]> | null;
+  plans: Plans;
 }
 
 /**
@@ -122,7 +136,9 @@ export function readSettingsFile(text: string): ReadSettingsFile | null {
       if (Array.isArray(combos)) shortcuts[id] = combos.filter((c): c is string => typeof c === 'string' && c !== '');
     }
   }
-  return { parts, settings: picked as Partial<Settings>, shortcuts };
+  const plans: Plans = { templates: readTemplates(data.templates), schedules: readSchedules(data.schedules) };
+  for (const part of PLAN_PARTS) if (plans[part].length) parts.add(part);
+  return { parts, settings: picked as Partial<Settings>, shortcuts, plans };
 }
 
 /**

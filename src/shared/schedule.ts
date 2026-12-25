@@ -318,6 +318,56 @@ export function schedulesFromTemplate(
   });
 }
 
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isSeconds = (v: unknown, max: number): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max;
+
+/** The recording in something read from a file, or null when it could not be scheduled like that. */
+function specOf(v: Record<string, unknown>, event: string): RecordingSpec | null {
+  if (typeof v.name !== 'string' || typeof v.dir !== 'string' || typeof v.durationSec !== 'number') return null;
+  const spec: RecordingSpec = {
+    name: v.name, dir: v.dir, input: typeof v.input === 'string' ? v.input : '', durationSec: v.durationSec, stopOnSilence: v.stopOnSilence === true,
+  };
+  return specProblem(spec, event) ? null : spec;
+}
+
+function repeatOf(v: unknown): Repeat | null {
+  if (!isObject(v)) return null;
+  if (v.kind === 'once' && typeof v.date === 'string') return { kind: 'once', date: v.date };
+  if (v.kind === 'monthly' && typeof v.day === 'number') return { kind: 'monthly', day: v.day };
+  if (v.kind !== 'weekly' || !Array.isArray(v.weekdays)) return null;
+  return { kind: 'weekly', weekdays: [...new Set(v.weekdays.filter((d): d is number => Number.isInteger(d) && d >= 0 && d <= 6))].sort() };
+}
+
+/** The usable schedules in a list read from a settings file; the others are left out. */
+export function readSchedules(list: unknown): Schedule[] {
+  return (Array.isArray(list) ? list : []).flatMap((v: unknown): Schedule[] => {
+    if (!isObject(v) || !isScheduleId(v.id) || typeof v.time !== 'string') return [];
+    const event = isObject(v.event) && isScheduleId(v.event.id) && typeof v.event.name === 'string' ? { id: v.event.id, name: v.event.name } : undefined;
+    const spec = specOf(v, event?.name ?? '');
+    const repeat = repeatOf(v.repeat);
+    if (!spec || !repeat || !isSeconds(v.offsetSec, MAX_OFFSET_SEC) || !isSeconds(v.leadSec, MAX_OVERLAP_SEC)) return [];
+    const s: Schedule = {
+      ...spec, id: v.id, enabled: v.enabled !== false, repeat, time: v.time, offsetSec: v.offsetSec, leadSec: v.leadSec, ...(event ? { event } : {}), since: 0,
+    };
+    // Whether its time has passed is for the import to say, not for reading the file.
+    return timeProblem(s, -Infinity) ? [] : [s];
+  });
+}
+
+/** The usable event templates in a list read from a settings file; one with a broken recording is left out whole. */
+export function readTemplates(list: unknown): EventTemplate[] {
+  return (Array.isArray(list) ? list : []).flatMap((v: unknown): EventTemplate[] => {
+    if (!isObject(v) || !isScheduleId(v.id) || typeof v.name !== 'string' || !v.name.trim() || !Array.isArray(v.items) || !v.items.length) return [];
+    const { name } = v;
+    const items = v.items.flatMap((item: unknown): TemplateItem[] => {
+      const spec = isObject(item) && isSeconds(item.offsetSec, MAX_OFFSET_SEC) ? specOf(item, name) : null;
+      return spec ? [{ ...spec, offsetSec: (item as TemplateItem).offsetSec }] : [];
+    });
+    if (items.length !== v.items.length) return [];
+    return [{ id: v.id, name, overlapSec: isSeconds(v.overlapSec, MAX_OVERLAP_SEC) ? v.overlapSec : DEFAULT_OVERLAP_SEC, items }];
+  });
+}
+
 /** Whether a one-off is over, so it can leave the list. */
 export function isPast(s: Schedule, now: number): boolean {
   if (s.repeat.kind !== 'once') return false;

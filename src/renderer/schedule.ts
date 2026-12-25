@@ -6,6 +6,7 @@ import {
   type EventTemplate, type RecordingSpec, type Repeat, type Schedule, type ScheduleApi, type ScheduleState, type TemplateItem,
 } from '../shared/schedule.ts';
 import { formatTime } from '../shared/time.ts';
+import type { Plans } from '../shared/settings.ts';
 import type { Settings } from '../shared/types.ts';
 import { choose, openModal, toast } from './dialogs.ts';
 import { h, pathText } from './dom.ts';
@@ -340,9 +341,9 @@ export class SchedulePage {
   }
 
   /** Every time something is scheduled that the computer will not wake up for, this says so and offers the setup. */
-  private warnAboutWake(state: ScheduleState | null, scheduled = true): void {
-    if (!state || !scheduled || state.wake.state === 'ready') return;
-    const m = openModal(t('sched.wake.warnTitle'));
+  private warnAboutWake(state: ScheduleState | null, scheduled = true, onClose?: () => void): void {
+    if (!state || !scheduled || state.wake.state === 'ready') return onClose?.();
+    const m = openModal(t('sched.wake.warnTitle'), { onClose });
     m.body.append(h('div', {}, this.wakeText(state)), h('div', {}, t('sched.wake.without')));
     if (state.wake.state !== 'setup') {
       m.foot.append(h('button', { class: 'primary', onclick: () => m.close() }, t('btn.ok')));
@@ -358,6 +359,62 @@ export class SchedulePage {
       },
     }, t('sched.wake.setUp'));
     m.foot.append(h('button', { onclick: () => m.close() }, t('sched.wake.later')), go);
+  }
+
+  // ---------- The settings file ----------
+
+  /** What there is to export. */
+  async plans(): Promise<Plans> {
+    const { templates, schedules } = await this.api.get();
+    return { templates, schedules };
+  }
+
+  /**
+   * Adds templates and schedules from a settings file to those here; one that is here already is
+   * replaced. One-offs whose time has passed are left out. Returns what to tell the user about
+   * them: folders and inputs this computer does not have, and that it will not wake up.
+   */
+  async importPlans(plans: Plans): Promise<() => Promise<void>> {
+    const schedules = plans.schedules.filter((s) => !timeProblem(s, Date.now()));
+    let state: ScheduleState | null = null;
+    for (const template of plans.templates) state = await this.api.saveTemplate(template);
+    if (schedules.length) state = await this.api.save(schedules);
+    return async () => {
+      const past = plans.schedules.length - schedules.length;
+      if (past) toast(t('sched.import.past', { count: past }), 'info', 8000);
+      if (!state) return;
+      if (schedules.length && state.problem) toast(t('sched.problem', { error: state.problem }), 'error');
+      await this.checkImported({ templates: plans.templates, schedules });
+      await new Promise<void>((resolve) => this.warnAboutWake(state, schedules.some((s) => s.enabled), resolve));
+    };
+  }
+
+  /** Lists the imported recordings whose folder or input is not on this computer. */
+  private async checkImported({ templates, schedules }: Plans): Promise<void> {
+    const used = [
+      ...templates.flatMap((x) => x.items.map((spec) => ({ label: `${x.name}: ${spec.name}`, spec }))),
+      ...schedules.map((spec) => ({ label: spec.event ? `${spec.event.name}: ${spec.name}` : spec.name, spec })),
+    ];
+    const missing = new Set<string>();
+    for (const dir of new Set(used.map((u) => u.spec.dir))) {
+      if (!(await window.studio.existingFiles(dir, ['.'])).length) missing.add(dir);
+    }
+    // No inputs at all, or no right to see them, says nothing about these.
+    const inputs = used.some((u) => u.spec.input) ? (await this.inputs()).map((name) => name.toLowerCase()) : [];
+    const rows = used.flatMap(({ label, spec }) => {
+      const problems = [
+        missing.has(spec.dir) ? t('sched.import.noFolder', { folder: spec.dir }) : '',
+        spec.input && inputs.length && !inputs.some((name) => name.includes(spec.input.toLowerCase())) ? t('sched.import.noInput', { input: spec.input }) : '',
+      ].filter(Boolean);
+      return problems.length ? [h('div', { class: 'sched-row' }, h('div', { class: 'sched-main' },
+        h('div', { class: 'sched-name' }, label), h('div', { class: 'form-note' }, problems.join(' · '))))] : [];
+    });
+    if (!rows.length) return;
+    await new Promise<void>((resolve) => {
+      const m = openModal(t('sched.import.checkTitle'), { onClose: resolve });
+      m.body.append(h('div', {}, t('sched.import.check')), h('div', { class: 'sched-list' }, ...rows));
+      m.foot.append(h('button', { class: 'primary', onclick: () => m.close() }, t('btn.ok')));
+    });
   }
 
   // ---------- Dialogs ----------
