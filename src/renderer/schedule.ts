@@ -1,7 +1,7 @@
 import { getLanguage, t, translateCodes, type MessageKey } from '../shared/i18n/index.ts';
 import { parseDuration } from '../shared/cli.ts';
 import {
-  dayText, DEFAULT_OVERLAP_SEC, expandName, MAX_OFFSET_SEC, MAX_OVERLAP_SEC, NAME_TOKENS, newScheduleId, nextOccurrences, schedulesFromTemplate,
+  dayText, DEFAULT_OVERLAP_SEC, expandName, MAX_OFFSET_SEC, MAX_OVERLAP_SEC, NAME_TOKENS, needsEventTime, newScheduleId, nextOccurrences, parseClock, schedulesFromTemplate,
   specProblem, timeProblem,
   type EventTemplate, type RecordingSpec, type Repeat, type Schedule, type ScheduleApi, type ScheduleState, type TemplateItem,
 } from '../shared/schedule.ts';
@@ -24,6 +24,8 @@ const weekdayName = (d: number, style: 'short' | 'long' = 'short') => new Date(2
 const issueText = (issue: { key: MessageKey; params?: Record<string, string | number> } | null) => (issue ? t(issue.key, issue.params) : null);
 /** "0:45:00": always with the hours, so 45:00 is not read as hours and minutes. */
 const fullTime = (sec: number) => (sec < 3600 ? `0:${formatTime(sec, 0).padStart(5, '0')}` : formatTime(sec, 0));
+/** "09:20", with seconds only when there are any, as a time field takes it. */
+const clockText = (sec: number) => new Date(sec * 1000).toISOString().slice(11, sec % 60 ? 19 : 16);
 let fieldCount = 0;
 
 function repeatText(repeat: Repeat): string {
@@ -70,13 +72,15 @@ function whenFields(initial: { repeat: Repeat; time: string }, changed: () => vo
     weekly: field(t('sched.weekdays'), weekdays),
     monthly: field(t('sched.dayOfMonth'), day, shortNote),
   };
+  const timeEls = field(t('sched.start'), time);
   const show = () => {
     for (const [k, els] of Object.entries(rows)) els.forEach((el) => (el.hidden = k !== kind.value));
     shortNote.hidden = Number(day.value) <= 28;
     changed();
   };
   return {
-    els: [...field(t('sched.repeat'), kind), ...rows.once, ...rows.weekly, ...rows.monthly, ...field(t('sched.start'), time)],
+    els: [...field(t('sched.repeat'), kind), ...rows.once, ...rows.weekly, ...rows.monthly, ...timeEls],
+    showTime: (on: boolean) => timeEls.forEach((el) => (el.hidden = !on)),
     show,
     value: (): { repeat: Repeat; time: string } => ({
       time: time.value,
@@ -253,7 +257,8 @@ export class SchedulePage {
     const now = Date.now();
     const next = (s: Schedule) => nextOccurrences(s, now)[0]?.start ?? Infinity;
     const groups = new Map<string, Schedule[]>();
-    for (const s of [...state.schedules].sort((a, b) => a.offsetSec - b.offsetSec)) {
+    const inEvent = (s: Schedule) => (parseClock(s.time) ?? 0) + s.offsetSec;
+    for (const s of [...state.schedules].sort((a, b) => inEvent(a) - inEvent(b))) {
       const key = s.event?.id ?? s.id;
       groups.set(key, [...(groups.get(key) ?? []), s]);
     }
@@ -446,7 +451,7 @@ export class SchedulePage {
     const when = whenFields(existing ?? { repeat: { kind: 'once', date: dayText(soon) }, time: `${String(soon.getHours()).padStart(2, '0')}:00` }, update);
     const spec = specFields(existing ?? this.newSpec(), inputs, !!existing?.event, update);
     m.body.append(
-      existing?.event ? h('div', { class: 'form-note' }, t('sched.partOf', { event: existing.event.name, offset: formatTime(existing.offsetSec, 0) })) : '',
+      existing?.event ? h('div', { class: 'form-note' }, !existing.offsetSec ? t('sched.partOfOnly', { event: existing.event.name }) : t('sched.partOf', { event: existing.event.name, offset: formatTime(existing.offsetSec, 0) })) : '',
       h('div', { class: 'form-grid' }, ...when.els, ...spec.els), preview, error);
     ready = true;
     when.show();
@@ -491,12 +496,13 @@ export class SchedulePage {
     const update = () => {
       if (!ready) return;
       error.textContent = '';
+      when.showTime(needsEventTime(chosen));
       const now = Date.now();
       list.replaceChildren(...make().map((s) => {
         const next = timeProblem(s, now) ? undefined : nextOccurrences(s, now)[0];
         return h('div', { class: 'form-note' }, next
           ? `${dateTime(next.nominal)} – ${new Date(next.end).toLocaleTimeString(getLanguage(), { hour: '2-digit', minute: '2-digit' })} · ${expandName(s.name, new Date(next.nominal), s.event!.name, getLanguage())}.wav`
-          : `+${formatTime(s.offsetSec, 0)} · ${s.name}`);
+          : `${s.offsetSec ? `+${formatTime(s.offsetSec, 0)}` : s.time} · ${s.name}`);
       }));
     };
     const when = whenFields({ repeat: { kind: 'once', date: dayText(new Date()) }, time: '19:00' }, update);
@@ -541,18 +547,35 @@ export class SchedulePage {
     const error = h('div', { class: 'form-note err', role: 'alert' });
     const name = h('input', { type: 'text', class: 'rec-name', value: existing?.name ?? '', oninput: touch });
     const overlap = h('input', { type: 'number', min: '0', max: String(MAX_OVERLAP_SEC), value: String(existing?.overlapSec ?? DEFAULT_OVERLAP_SEC), oninput: touch });
-    type Row = { el: HTMLElement; title: HTMLElement; offset: HTMLInputElement; spec: ReturnType<typeof specFields> };
+    type Row = { el: HTMLElement; title: HTMLElement; kind: HTMLSelectElement; offset: HTMLInputElement; at: HTMLInputElement; spec: ReturnType<typeof specFields> };
     const rows: Row[] = [];
     const list = h('div', { class: 'naming-rules' });
     const renumber = () => rows.forEach((r, i) => (r.title.textContent = t('sched.template.item', { n: i + 1 })));
     const offsetOf = (row: Row) => (/^[0:]*$/.test(row.offset.value.trim()) ? 0 : parseDuration(row.offset.value.trim()));
     const addItem = (item: TemplateItem) => {
-      const offset = h('input', { type: 'text', class: 'rec-length', spellcheck: false, value: fullTime(item.offsetSec), oninput: touch });
+      const offset = h('input', { type: 'text', class: 'rec-length', spellcheck: false, value: fullTime(item.offsetSec), oninput: touch, 'aria-label': t('sched.template.offset') });
+      const at = h('input', { type: 'time', value: item.at ?? '', onchange: touch, 'aria-label': t('sched.template.at') });
+      const kind = h('select', {
+        'aria-label': t('sched.start'),
+        onchange: () => {
+          showStart();
+          touch();
+        },
+      }, h('option', { value: 'offset', selected: item.at === undefined }, t('sched.template.offset')),
+      h('option', { value: 'at', selected: item.at !== undefined }, t('sched.template.at')));
+      const startNote = h('div', { class: 'form-note' });
+      const showStart = () => {
+        const fixed = kind.value === 'at';
+        offset.hidden = fixed;
+        at.hidden = !fixed;
+        startNote.textContent = t(fixed ? 'sched.template.atNote' : 'sched.template.offsetNote');
+      };
+      showStart();
       const spec = specFields(item, inputs, true, touch);
       const title = h('div', { class: 'sched-name sched-main' });
       const label = t('sched.template.removeItem');
       const row: Row = {
-        offset, spec, title,
+        kind, offset, at, spec, title,
         el: h('div', { class: 'naming-rule-wrap' },
           h('div', { class: 'inline sched-item-head' }, title, h('button', {
             class: 'icon danger', html: icons.trash, title: label, 'aria-label': label,
@@ -563,7 +586,7 @@ export class SchedulePage {
               touch();
             },
           })),
-          h('div', { class: 'form-grid' }, ...field(t('sched.template.offset'), offset, h('div', { class: 'form-note' }, t('sched.template.offsetNote'))), ...spec.els)),
+          h('div', { class: 'form-grid' }, ...field(t('sched.start'), h('div', { class: 'inline', role: 'group' }, kind, offset, at), startNote), ...spec.els)),
       };
       rows.push(row);
       list.append(row.el);
@@ -576,7 +599,12 @@ export class SchedulePage {
         // The next one usually follows directly, into the same folder from the same input.
         const last = rows.at(-1);
         const spec = last?.spec.value() ?? this.newSpec();
-        const row = addItem({ ...spec, name: '{mmdd}_', offsetSec: last ? (offsetOf(last) ?? 0) + spec.durationSec : 0 });
+        const ends = last?.kind.value === 'at' ? (parseClock(last.at.value) ?? Infinity) + spec.durationSec : null;
+        const row = addItem({
+          ...spec, name: '{mmdd}_', offsetSec: last && ends === null ? (offsetOf(last) ?? 0) + spec.durationSec : 0,
+          // Left empty when that would be the next day.
+          ...(ends === null ? {} : { at: ends < 86400 ? clockText(ends) : '' }),
+        });
         touch();
         row.el.scrollIntoView({ block: 'nearest' });
         row.spec.name.focus();
@@ -601,16 +629,25 @@ export class SchedulePage {
         if (!rows.length) return fail(t('sched.err.noItems'));
         const items: TemplateItem[] = [];
         for (const [i, row] of rows.entries()) {
-          const offsetSec = offsetOf(row);
+          const at = row.kind.value === 'at' ? row.at.value : undefined;
+          if (at !== undefined && parseClock(at) === null) return fail(`${t('sched.template.item', { n: i + 1 })}: ${t('sched.err.time')}`, row.at);
+          const offsetSec = at === undefined ? offsetOf(row) : 0;
           if (offsetSec === null || offsetSec > MAX_OFFSET_SEC) return fail(`${t('sched.template.item', { n: i + 1 })}: ${t('sched.err.offset')}`, row.offset);
-          const item = { ...row.spec.value(), offsetSec };
+          const item = { ...row.spec.value(), offsetSec, ...(at === undefined ? {} : { at }) };
           const problem = issueText(specProblem(item, title));
           if (problem) return fail(`${t('sched.template.item', { n: i + 1 })}: ${problem}`, row.spec.name);
           items.push(item);
         }
+        const clocks = items.map((item) => (item.at === undefined ? null : parseClock(item.at)!));
+        const first = Math.min(...clocks.filter((c) => c !== null));
+        items.forEach((item, i) => {
+          if (clocks[i] !== null) item.offsetSec = clocks[i] - first;
+        });
+        // Fixed and relative ones have no order until there is an event: they stay as entered.
+        if (new Set(clocks.map((c) => c === null)).size === 1) items.sort((a, b) => a.offsetSec - b.offsetSec);
         const overlapSec = Math.min(MAX_OVERLAP_SEC, Math.max(0, Math.round(Number(overlap.value) || 0)));
         const state = await this.change(this.api.saveTemplate({
-          id: existing?.id ?? newScheduleId(), name: title, overlapSec, items: items.sort((a, b) => a.offsetSec - b.offsetSec),
+          id: existing?.id ?? newScheduleId(), name: title, overlapSec, items,
         }));
         if (state) m.close();
       },

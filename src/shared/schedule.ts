@@ -38,8 +38,13 @@ export interface Schedule extends RecordingSpec {
 }
 
 export interface TemplateItem extends RecordingSpec {
-  /** Seconds after the event's start. */
+  /**
+   * Seconds after the event's start. With `at`, its distance from the template's first fixed
+   * time: only versions that do not know `at` go by it.
+   */
   offsetSec: number;
+  /** A fixed time of day, as HH:MM or HH:MM:SS, on the event's day, whenever the event starts. */
+  at?: string;
 }
 
 /** An event that always runs the same way: its recordings, placed relative to its start. */
@@ -306,14 +311,15 @@ export function schedulesFromTemplate(
   newId: () => string,
 ): Schedule[] {
   const group = { id: newId(), name: event.name };
-  const items = [...template.items].sort((a, b) => a.offsetSec - b.offsetSec);
+  const startOf = (item: TemplateItem) => (item.at === undefined ? (parseClock(event.time) ?? 0) + item.offsetSec : parseClock(item.at) ?? 0);
+  const items = [...template.items].sort((a, b) => startOf(a) - startOf(b));
   return items.map((item, i) => {
-    const previousEnds = Math.max(-Infinity, ...items.slice(0, i).map((p) => p.offsetSec + p.durationSec));
-    const follows = previousEnds > -Infinity && item.offsetSec - previousEnds < template.overlapSec;
-    const { offsetSec, ...spec } = item;
+    const previousEnds = Math.max(-Infinity, ...items.slice(0, i).map((p) => startOf(p) + p.durationSec));
+    const follows = previousEnds > -Infinity && startOf(item) - previousEnds < template.overlapSec;
+    const { offsetSec, at, ...spec } = item;
     return {
-      ...spec, id: newId(), enabled: true, repeat: event.repeat, time: event.time,
-      offsetSec, leadSec: follows ? template.overlapSec : 0, event: group, since: now,
+      ...spec, id: newId(), enabled: true, repeat: event.repeat, time: at ?? event.time,
+      offsetSec: at === undefined ? offsetSec : 0, leadSec: follows ? template.overlapSec : 0, event: group, since: now,
     };
   });
 }
@@ -361,12 +367,18 @@ export function readTemplates(list: unknown): EventTemplate[] {
     const { name } = v;
     const items = v.items.flatMap((item: unknown): TemplateItem[] => {
       const spec = isObject(item) && isSeconds(item.offsetSec, MAX_OFFSET_SEC) ? specOf(item, name) : null;
-      return spec ? [{ ...spec, offsetSec: (item as TemplateItem).offsetSec }] : [];
+      if (!spec) return [];
+      const { offsetSec, at } = item as { offsetSec: number; at?: unknown };
+      if (at === undefined) return [{ ...spec, offsetSec }];
+      return typeof at === 'string' && parseClock(at) !== null ? [{ ...spec, offsetSec, at }] : [];
     });
     if (items.length !== v.items.length) return [];
     return [{ id: v.id, name, overlapSec: isSeconds(v.overlapSec, MAX_OVERLAP_SEC) ? v.overlapSec : DEFAULT_OVERLAP_SEC, items }];
   });
 }
+
+/** Whether the event's own time of day matters: not when all its recordings have a fixed one. */
+export const needsEventTime = (template: EventTemplate): boolean => template.items.some((item) => item.at === undefined);
 
 /** Whether a one-off is over, so it can leave the list. */
 export function isPast(s: Schedule, now: number): boolean {
