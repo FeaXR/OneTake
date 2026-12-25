@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  dueOccurrence, expandName, isPast, needsEventTime, nextOccurrences, parseClock, parseDay, schedulesFromTemplate, specProblem, timeProblem, triggerFor,
+  dueOccurrence, expandName, followTemplate, isPast, linkToTemplates, needsEventTime, nextOccurrences, parseClock, parseDay, schedulesFromTemplate, specProblem, timeProblem, triggerFor, withItemIds,
   type EventTemplate, type Repeat, type Schedule,
 } from './schedule.ts';
 
@@ -149,4 +149,52 @@ test('recordings of an event at fixed times of day', () => {
   const mixed = { ...day, items: [...day.items, { ...spec, name: 'r', offsetSec: 1800 }] };
   assert.equal(needsEventTime(mixed), true);
   assert.deepEqual(add(mixed, '10:00').map((s) => s.name), ['a', 'b', 'r', 'c']);
+});
+
+const plan = (): EventTemplate => withItemIds({
+  id: 't1', name: 'Sunday', overlapSec: 5, items: [
+    { ...spec, name: 'a', offsetSec: 0, durationSec: 1800 },
+    { ...spec, name: 'b', offsetSec: 3600, durationSec: 1800 },
+    { ...spec, name: 'c', offsetSec: 7200, durationSec: 1800 },
+  ],
+});
+let serial = 0;
+const id = () => `n${serial++}`;
+const add = (template: EventTemplate, date = '2026-12-27') => schedulesFromTemplate(template, { name: template.name, repeat: { kind: 'once', date }, time: '10:00' }, 0, id);
+
+test('a changed template changes the events made from it, but not what was changed in them by hand', () => {
+  const before = plan();
+  const event = add(before);
+  event[1] = { ...event[1], durationSec: 600, enabled: false };
+  const other = make({ kind: 'once', date: '2026-12-27' }, '10:00', { id: 'other' });
+  const [a, b] = before.items;
+  const after = { ...before, name: 'Service', items: [{ ...a, at: '09:30' }, { ...b, name: 'b2', label: 'Talk', durationSec: 900 }, { ...spec, id: 'new', name: 'd', offsetSec: 10800, durationSec: 3600 }] };
+  const { schedules, touched } = followTemplate([other, ...event], before, after, new Date(2026, 11, 25).getTime(), id);
+  assert.deepEqual(schedules.map((s) => [s.label, s.name, s.time, s.offsetSec, s.durationSec, s.enabled, s.event?.name]), [
+    [undefined, 'x', '10:00', 0, 3600, true, undefined],
+    [undefined, 'a', '09:30', 0, 1800, true, 'Service'],
+    ['Talk', 'b2', '10:00', 3600, 600, false, 'Service'],
+    [undefined, 'd', '10:00', 10800, 3600, true, 'Service'],
+  ]);
+  assert.deepEqual(new Set(touched), new Set([...event.map((s) => s.id), schedules[3].id]));
+  assert.equal(schedules[1].id, event[0].id);
+  assert.deepEqual(followTemplate(event, before, before, 0, id), { schedules: event, touched: [] });
+});
+
+test('a template change leaves recordings under way, deleted ones and starts that would have passed', () => {
+  const before = plan();
+  // At 10:15 the first is running; the third was deleted from the event.
+  const event = add(before).slice(0, 2);
+  const [a, b, c] = before.items;
+  const after = { ...before, items: [{ ...a, durationSec: 60 }, { ...b, name: 'b2', at: '08:00' }, { ...c, name: 'c2' }, { ...spec, id: 'new', name: 'd', offsetSec: 0, durationSec: 60 }] };
+  const { schedules } = followTemplate(event, before, after, new Date(2026, 11, 27, 10, 15).getTime(), id);
+  assert.deepEqual(schedules.map((s) => [s.name, s.time, s.offsetSec, s.durationSec]), [['a', '10:00', 0, 1800], ['b2', '10:00', 3600, 1800]]);
+});
+
+test('events from versions without links are tied to the one template they still match', () => {
+  const template = plan();
+  const old = add(template).map(({ item: _, event, ...s }) => ({ ...s, event: { id: event!.id, name: event!.name } }));
+  assert.deepEqual(linkToTemplates(old, [template]).map((s) => [s.item, s.event!.template, s.event!.time]), [['i1', 't1', '10:00'], ['i2', 't1', '10:00'], ['i3', 't1', '10:00']]);
+  assert.deepEqual(linkToTemplates(old, [template, { ...template, id: 't2' }]), old);
+  assert.deepEqual(linkToTemplates(old.map((s) => ({ ...s, durationSec: 5 })), [template]), old.map((s) => ({ ...s, durationSec: 5 })));
 });

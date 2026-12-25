@@ -659,16 +659,34 @@ select.preset-input { width: auto; }
 /* ---------- Schedule ---------- */
 
 .sched-page { display: flex; flex-direction: column; gap: 12px; }
-.sched-list { display: flex; flex-direction: column; }
-/* Rows are separated by a line, like the folder rules, so the card holds no cards. */
-.sched-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); }
+.sched-list { display: flex; flex-direction: column; gap: 6px; }
+/* Each entry is a box of its own, so the list stands apart from the notes above it. */
+.sched-list > * { border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-3); }
+.sched-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; }
 .sched-row.off .sched-main { opacity: 0.55; }
+.sched-row.off .sched-main .sched-main { opacity: 1; }
 .sched-main { flex: 1; min-width: 0; }
 .sched-name { font-weight: 600; overflow-wrap: anywhere; }
 .sched-main .form-note { overflow-wrap: anywhere; min-height: 0; }
-/* An event's recordings are set in under its name. */
-.sched-event > .sched-row:not(:first-child) { margin-left: 18px; }
-.sched-event > .sched-row:not(:first-child) .sched-name { font-weight: 400; }
+/* Buttons share the box's color, so there they are a step stronger. */
+.sched-list > .sched-row > button, .sched-head > button:not(.sched-toggle) { background: var(--bg-4); }
+.sched-list > .sched-row > button:hover:not(:disabled, .danger), .sched-head > button:hover:not(.sched-toggle, .danger) { background: var(--line); }
+.sched-list > .sched-row > button.danger:hover, .sched-head > button.danger:hover { background: var(--danger-bg); }
+/* An event's recordings are set in under its header, on the page's own background. */
+.sched-event { overflow: hidden; }
+.sched-parts { border-top: 1px solid var(--line); background: var(--bg-2); }
+.sched-parts[hidden] { display: none; }
+.sched-parts > .sched-row { padding-left: 34px; }
+.sched-parts > .sched-row + .sched-row { border-top: 1px solid var(--line); }
+.sched-parts .sched-name { font-weight: 400; }
+.sched-toggle { display: flex; align-items: center; gap: 6px; padding: 0; border: none; background: none; text-align: left; white-space: normal; }
+.sched-toggle:hover:not(:disabled) { background: none; }
+.sched-toggle:hover .sched-chevron { color: var(--text); }
+.sched-toggle .sched-name, .sched-toggle .form-note { display: block; }
+.sched-chevron { display: flex; flex: none; color: var(--text-dim); }
+.sched-chevron svg { width: 14px; height: 14px; transition: transform 0.12s; }
+.sched-toggle[aria-expanded='true'] .sched-chevron svg { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .sched-chevron svg { transition: none; } }
 .sched-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .sched-days { flex-wrap: wrap; }
 .sched-item-head { display: flex; align-items: center; }

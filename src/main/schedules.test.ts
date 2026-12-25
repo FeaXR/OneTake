@@ -169,3 +169,20 @@ test('a damaged file is put aside', async (ctx) => {
   assert.deepEqual((await s.create().save([schedule()])).schedules.length, 1);
   assert.ok(existsSync(join(s.dir, 'schedules.json.bad')));
 });
+
+test('a saved template changes its events, their entries in the system and a start being waited for', async (ctx) => {
+  const s = setup(ctx);
+  const service = s.create();
+  const { id: _i, enabled: _e, repeat: _r, time: _t, leadSec: _l, since: _s, ...item } = schedule();
+  const template = { id: 't1', name: 'Sunday', overlapSec: 0, items: [{ ...item, id: 'i1' }, { ...item, id: 'i2', offsetSec: 7200 }] };
+  await service.saveTemplate(template);
+  const event = { id: 'ev', name: 'Sunday', template: 't1', time: '19:00' };
+  await service.save([schedule({ event, item: 'i1' }), schedule({ id: 'abc2', offsetSec: 7200, event, item: 'i2' })]);
+  s.clock.now = at(27, 18, 59);
+  assert.equal(await service.start('abc1'), true);
+  const state = await service.saveTemplate({ ...template, items: [{ ...template.items[0], offsetSec: 1800 }] });
+  assert.deepEqual(state.schedules.map((x) => [x.id, x.offsetSec, x.since]), [['abc1', 1800, s.clock.now]]);
+  assert.equal(service.holding, false);
+  assert.deepEqual([...s.jobs.keys()], ['abc1']);
+  assert.deepEqual(s.dispatched, []);
+});

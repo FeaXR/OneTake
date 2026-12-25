@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { CliCommand } from '../shared/cli.ts';
 import { getLanguage } from '../shared/i18n/index.ts';
 import {
-  atClock, dueOccurrence, expandName, isPast, isScheduleId, nextOccurrences, triggerFor, WAKE_AGAIN_SEC,
+  atClock, dueOccurrence, expandName, followTemplate, isPast, isScheduleId, linkToTemplates, newScheduleId, nextOccurrences, triggerFor, WAKE_AGAIN_SEC, withItemIds,
   type EventTemplate, type Occurrence, type Schedule, type ScheduleRun, type ScheduleState, type WakeStatus,
 } from '../shared/schedule.ts';
 import type { Backend, Job } from './os-schedule.ts';
@@ -109,12 +109,19 @@ export class Schedules {
     });
   }
 
+  /** Events made from the template change along with it. */
   saveTemplate(template: EventTemplate): Promise<ScheduleState> {
+    const saved: string[] = [];
     return this.change((data) => {
-      const i = data.templates.findIndex((x) => x.id === template.id);
-      if (i < 0) data.templates.push(template);
-      else data.templates[i] = template;
-    });
+      const after = withItemIds(template);
+      const i = data.templates.findIndex((x) => x.id === after.id);
+      if (i < 0) return void data.templates.push(after);
+      const { schedules, touched } = followTemplate(data.schedules, data.templates[i], after, this.now(), newScheduleId);
+      touched.forEach((id) => this.release(id));
+      data.templates[i] = after;
+      data.schedules = schedules.map((s) => (touched.includes(s.id) ? { ...s, since: this.now() } : s));
+      saved.push(...touched);
+    }, saved);
   }
 
   removeTemplate(id: string): Promise<ScheduleState> {
@@ -302,9 +309,10 @@ export class Schedules {
     const read = await readJson<Partial<Data>>(this.file);
     // A file that cannot be read is put aside, not overwritten.
     if (!read && existsSync(this.file)) await rename(this.file, `${this.file}.bad`);
+    const templates = (read?.templates ?? []).map(withItemIds);
     return this.data = {
-      schedules: (read?.schedules ?? []).filter((s) => isScheduleId(s?.id)),
-      templates: read?.templates ?? [],
+      schedules: linkToTemplates((read?.schedules ?? []).filter((s) => isScheduleId(s?.id)), templates),
+      templates,
       runs: read?.runs ?? [],
     };
   }

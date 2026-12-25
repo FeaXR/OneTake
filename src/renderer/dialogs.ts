@@ -18,9 +18,9 @@ export interface ModalHandle {
 
 const FOCUSABLE = 'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-/** The elements inside `el` that Tab can reach, in order, leaving out hidden ones. */
+/** The elements inside `el` that Tab can reach, in order, leaving out hidden ones and tabs that are not open. */
 export function focusables(el: HTMLElement): HTMLElement[] {
-  return [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.getClientRects().length > 0);
+  return [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.tabIndex >= 0 && x.getClientRects().length > 0);
 }
 
 export function firstFocusable(el: HTMLElement): HTMLElement | undefined {
