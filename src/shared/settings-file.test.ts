@@ -10,7 +10,7 @@ const spec = { name: '{mmdd}_x', dir: '/rec', input: 'Scarlett', durationSec: 36
 const schedule: Schedule = {
   ...spec, id: 'abc1', enabled: false, repeat: { kind: 'weekly', weekdays: [0, 3] }, time: '19:00', offsetSec: 60, leadSec: 5, event: { id: 'e1', name: 'Service' }, since: 0,
 };
-const template: EventTemplate = { id: 't1', name: 'Service', overlapSec: 5, items: [{ ...spec, offsetSec: 0 }] };
+const template: EventTemplate = { id: 't1', name: 'Service', overlapSec: 5, items: [{ ...spec, offsetSec: 0 }, { ...spec, offsetSec: 0, at: '09:20' }] };
 const plans = { templates: [template], schedules: [schedule] };
 
 test('an exported file reads back as the same settings and shortcuts', () => {
@@ -65,7 +65,7 @@ test('schedules and templates that could not have been made in the app are left 
   const over = { ...schedule, id: 'old', repeat: { kind: 'once', date: '2020-01-01' } };
   const text = JSON.stringify({
     kind: 'one-take-settings', settings: {}, schedules: [...bad, 'x', null, over, { ...schedule, since: 99, extra: 1 }],
-    templates: [{ ...template, items: [] }, { ...template, items: [{ ...spec, offsetSec: 0 }, { ...spec, dir: '' }] }, { ...template, name: ' ' }, { ...template, overlapSec: 'x' }],
+    templates: [{ ...template, items: [] }, { ...template, items: [{ ...spec, offsetSec: 0 }, { ...spec, dir: '' }] }, { ...template, items: [{ ...spec, offsetSec: 0, at: '25:00' }] }, { ...template, name: ' ' }, { ...template, overlapSec: 'x' }],
   });
   const read = readSettingsFile(text)!;
   assert.deepEqual(read.plans, { schedules: [over, schedule], templates: [template] });

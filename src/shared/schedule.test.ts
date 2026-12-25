@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  dueOccurrence, expandName, isPast, nextOccurrences, parseClock, parseDay, schedulesFromTemplate, specProblem, timeProblem, triggerFor,
+  dueOccurrence, expandName, isPast, needsEventTime, nextOccurrences, parseClock, parseDay, schedulesFromTemplate, specProblem, timeProblem, triggerFor,
   type EventTemplate, type Repeat, type Schedule,
 } from './schedule.ts';
 
@@ -127,4 +127,26 @@ test('a one-off is over after its end', () => {
   const s = make({ kind: 'once', date: '2026-12-25' }, '11:00');
   assert.equal(isPast(s, at(2026, 12, 25, 11, 30)), false);
   assert.equal(isPast(s, at(2026, 12, 25, 12)), true);
+});
+
+test('recordings of an event at fixed times of day', () => {
+  const spec = { dir: '/rec', input: '', stopOnSilence: false, durationSec: 4800 };
+  const day: EventTemplate = { id: 't', name: 'Day', overlapSec: 5, items: [
+    { ...spec, name: 'c', offsetSec: 13500, at: '11:45' },
+    { ...spec, name: 'a', offsetSec: 0, at: '08:00' },
+    { ...spec, name: 'b', offsetSec: 4800, at: '09:20' },
+  ] };
+  const add = (template: EventTemplate, time: string, repeat: Repeat = { kind: 'once', date: '2026-12-27' }) =>
+    schedulesFromTemplate(template, { name: 'Day', repeat, time }, 0, () => 'x');
+  assert.equal(needsEventTime(day), false);
+  // 8:00 for 1:20 runs right up to 9:20, so that one overlaps; the event's own time changes nothing.
+  for (const time of ['19:00', '03:00']) {
+    assert.deepEqual(add(day, time).map((s) => [s.name, s.time, s.offsetSec, s.leadSec]), [['a', '08:00', 0, 0], ['b', '09:20', 0, 5], ['c', '11:45', 0, 0]]);
+  }
+  // On the day the clocks change (Europe), the time on the clock counts.
+  assert.equal(nextOccurrences(add(day, '01:00', { kind: 'once', date: '2027-03-28' })[2], at(2027, 3, 1))[0].start, at(2027, 3, 28, 11, 45));
+  // Mixed with one that goes by the event's start: in the order they happen.
+  const mixed = { ...day, items: [...day.items, { ...spec, name: 'r', offsetSec: 1800 }] };
+  assert.equal(needsEventTime(mixed), true);
+  assert.deepEqual(add(mixed, '10:00').map((s) => s.name), ['a', 'b', 'r', 'c']);
 });
