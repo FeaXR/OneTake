@@ -675,7 +675,7 @@ select.preset-input { width: auto; }
 .sched-command summary { cursor: pointer; color: var(--text-dim); }
 .sched-command code {
   display: block; margin: 6px 0; padding: 8px; max-height: 120px; overflow: auto; user-select: text;
-  overflow-wrap: anywhere; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 11px;
+  overflow-wrap: anywhere; white-space: pre-wrap; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 11px;
   background: var(--bg-3); border-radius: var(--radius);
 }
 .form-grid > [hidden], .form-note[hidden] { display: none; }

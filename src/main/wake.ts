@@ -92,9 +92,49 @@ export function macWaker(exec: Run, uid: number): Waker {
   };
 }
 
+/**
+ * "Allow wake timers" of the power plan in use, on mains and on battery: 1 is on; 0 (off) and 2
+ * (only Windows' own important timers) do not let a scheduled task wake the computer.
+ */
+const WAKE_TIMERS = ['SCHEME_CURRENT', 'SUB_SLEEP', 'RTCWAKE'];
+export const WINDOWS_SETUP: string[][] = [
+  ['powercfg', '/setacvalueindex', ...WAKE_TIMERS, '1'],
+  ['powercfg', '/setdcvalueindex', ...WAKE_TIMERS, '1'],
+  ['powercfg', '/setactive', 'SCHEME_CURRENT'],
+];
+
+/**
+ * The two values from `powercfg /q`. Its words depend on the language of Windows, but the
+ * current values are the only ones written in hex (0x...), mains first.
+ */
+export function wakeTimerValues(output: string): { ac: number; dc: number } | null {
+  const values = [...output.matchAll(/:\s*0x([0-9a-f]+)\s*$/gim)].map((m) => parseInt(m[1], 16));
+  return values.length >= 2 ? { ac: values.at(-2)!, dc: values.at(-1)! } : null;
+}
+
+export function windowsWaker(exec: Run): Waker {
+  return {
+    async status() {
+      let values: { ac: number; dc: number } | null = null;
+      try {
+        values = wakeTimerValues(await exec('powercfg.exe', ['/q', ...WAKE_TIMERS]));
+      } catch {
+        // Hidden by the maker or a policy: not known, so not reported as off.
+      }
+      if (!values || values.ac === 1) return values && values.dc !== 1 ? { state: 'ready', pluggedInOnly: true } : { state: 'ready' };
+      // One per line: pasted, they run in cmd and in either PowerShell (Windows PowerShell has no &&).
+      return { state: 'setup', command: WINDOWS_SETUP.map((line) => line.join(' ')).join('\n') };
+    },
+    async setUp() {
+      // The user's own power plan: no administrator needed.
+      for (const [command, ...args] of WINDOWS_SETUP) await exec(`${command}.exe`, args);
+    },
+  };
+}
+
 export function wakerFor(backend: Backend | null, exec: Run = run): Waker {
   if (backend?.name === 'systemd') return systemdWaker(exec);
   if (backend?.name === 'launchd') return macWaker(exec, process.getuid?.() ?? 501);
-  const state = backend?.name === 'schtasks' ? 'ready' : 'unsupported';
-  return { status: async () => ({ state }), setUp: async () => {} };
+  if (backend?.name === 'schtasks') return windowsWaker(exec);
+  return { status: async () => ({ state: 'unsupported' }), setUp: async () => {} };
 }

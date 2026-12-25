@@ -242,7 +242,9 @@ export class Schedules {
     if (!enabled.length && !Object.keys(applied.jobs).length && !applied.wakes.length) return;
     const { backend, waker } = await this.tools();
     if (!backend) throw new Error(this.o.noBackendText());
-    const wake = (await waker.status()).state === 'ready';
+    // Task Scheduler's own wake flag waits for the power plan to allow it, so it is always set:
+    // wake timers switched on in Control Panel then work without the tasks being made again.
+    const wake = backend.name === 'schtasks' || (await waker.status()).state === 'ready';
 
     const now = this.now();
     const jobs: Job[] = enabled

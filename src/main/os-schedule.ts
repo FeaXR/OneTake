@@ -232,7 +232,8 @@ const localStamp = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${
 
 /**
  * The task's definition. It runs in the signed-in user's session (recording needs one), also on
- * battery, wakes the computer, and is started late when its time was missed.
+ * battery, wakes the computer, and is started late when its time was missed. Priority 4 is a
+ * normal one: Task Scheduler's own default (7) would start the app, and so the recording, below normal.
  */
 export function taskXml(job: Job, user: string): string {
   const { trigger } = job;
@@ -261,6 +262,7 @@ export function taskXml(job: Job, user: string): string {
     <StartWhenAvailable>true</StartWhenAvailable>
     <WakeToRun>${job.wake}</WakeToRun>
     <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <Priority>4</Priority>
     <Enabled>true</Enabled>
   </Settings>
   <Actions Context="Author"><Exec><Command>${xml(program)}</Command><Arguments>${xml(args.map(windowsWord).join(' '))}</Arguments></Exec></Actions>

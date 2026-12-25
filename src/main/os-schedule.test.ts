@@ -8,7 +8,7 @@ import {
   type Job, type Run,
 } from './os-schedule.ts';
 import type { Trigger } from '../shared/schedule.ts';
-import { hasWakeAlarm, macWaker, pmsetTime, sudoRule } from './wake.ts';
+import { hasWakeAlarm, macWaker, pmsetTime, sudoRule, wakeTimerValues, windowsWaker } from './wake.ts';
 
 const once: Trigger = { kind: 'once', at: new Date(2026, 11, 27, 18, 59, 5).getTime() };
 const weekly: Trigger = { kind: 'weekly', weekdays: [0, 3], clock: 18 * 3600 + 59 * 60 };
@@ -127,6 +127,7 @@ test('Windows: the task definition', () => {
   assert.match(xml, /<StartBoundary>2026-01-01T18:59:00<\/StartBoundary>/);
   assert.match(xml, /<DaysOfWeek><Sunday \/><Wednesday \/><\/DaysOfWeek>/);
   assert.match(xml, /<WakeToRun>true<\/WakeToRun>/);
+  assert.match(xml, /<Priority>4<\/Priority>/);
   assert.match(xml, /<MultipleInstancesPolicy>Parallel</);
   assert.match(xml, /<Description>100% &lt;live&gt; &amp; &quot;loud&quot;</);
   assert.match(xml, /<Command>\/opt\/One Take\/one-take<\/Command><Arguments>--run-scheduled abc1</);
@@ -173,4 +174,41 @@ test('Mac: only changed wake times are set, and a missing sudo rule is noticed',
   assert.equal((await macWaker(fails('/usr/bin/sudo: sudo: a password is required'), 501).status()).state, 'setup');
   assert.equal((await macWaker(fails('/usr/bin/sudo: pmset: no such event'), 501).status()).state, 'ready');
   assert.match(sudoRule(501), /^#501 ALL=\(root\) NOPASSWD: \/usr\/bin\/pmset schedule wake /);
+});
+
+/** What `powercfg /q SCHEME_CURRENT SUB_SLEEP RTCWAKE` prints, with these two current values. */
+const powercfgOutput = (ac: number, dc: number, lang: 'en' | 'de' = 'en') => {
+  const [current, index] = lang === 'en' ? ['Current AC Power Setting Index', 'Possible Setting Index'] : ['Index der aktuellen Wechselstromeinstellung', 'Index der möglichen Einstellung'];
+  const dcLine = lang === 'en' ? 'Current DC Power Setting Index' : 'Index der aktuellen Gleichstromeinstellung';
+  return `Power Scheme GUID: 4a14  (Plan)\r\n  Subgroup GUID: 238c  (Sleep)\r\n    Power Setting GUID: bd3b  (Allow wake timers)\r\n      ${index}: 000\r\n      ${index}: 001\r\n      ${index}: 002\r\n    ${current}: 0x0000000${ac}\r\n    ${dcLine}: 0x0000000${dc}\r\n\r\n`;
+};
+
+test('Windows: wake timers are read from the power plan, in any language', async () => {
+  assert.deepEqual(wakeTimerValues(powercfgOutput(1, 0)), { ac: 1, dc: 0 });
+  assert.deepEqual(wakeTimerValues(powercfgOutput(2, 1, 'de')), { ac: 2, dc: 1 });
+  assert.equal(wakeTimerValues('Access denied'), null);
+  const status = (ac: number, dc: number) => windowsWaker(async () => powercfgOutput(ac, dc)).status();
+  assert.deepEqual(await status(1, 1), { state: 'ready' });
+  assert.deepEqual(await status(1, 0), { state: 'ready', pluggedInOnly: true });
+  // "Important wake timers only" does not count a scheduled task.
+  assert.equal((await status(2, 2)).state, 'setup');
+  const off = await status(0, 0);
+  assert.equal(off.state, 'setup');
+  assert.equal(off.command, [
+    'powercfg /setacvalueindex SCHEME_CURRENT SUB_SLEEP RTCWAKE 1',
+    'powercfg /setdcvalueindex SCHEME_CURRENT SUB_SLEEP RTCWAKE 1',
+    'powercfg /setactive SCHEME_CURRENT',
+  ].join('\n'));
+  // Not readable (a policy, a hidden setting): not reported as off.
+  assert.deepEqual(await windowsWaker(async () => { throw new Error('powercfg.exe: denied'); }).status(), { state: 'ready' });
+});
+
+test('Windows: setting up waking switches wake timers on without an administrator', async () => {
+  const { calls, exec } = recorder();
+  await windowsWaker(exec).setUp();
+  assert.deepEqual(calls, [
+    'powercfg.exe /setacvalueindex SCHEME_CURRENT SUB_SLEEP RTCWAKE 1',
+    'powercfg.exe /setdcvalueindex SCHEME_CURRENT SUB_SLEEP RTCWAKE 1',
+    'powercfg.exe /setactive SCHEME_CURRENT',
+  ]);
 });

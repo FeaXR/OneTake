@@ -292,16 +292,20 @@ export class SchedulePage {
   // ---------- Waking the computer ----------
 
   private wakeText(state: ScheduleState): string {
-    if (state.wake.state === 'ready') return state.platform === 'windows' ? t('sched.wake.windows') : t('sched.wake.ready');
+    if (state.wake.state === 'ready') {
+      if (state.platform !== 'windows') return t('sched.wake.ready');
+      return state.wake.pluggedInOnly ? `${t('sched.wake.windows')} ${t('sched.wake.pluggedInOnly')}` : t('sched.wake.windows');
+    }
     if (state.wake.state === 'restart') return t('sched.wake.restart');
     if (state.wake.state === 'unsupported') return t('sched.wake.unsupported');
+    if (state.platform === 'windows') return t('sched.wake.setupWindows');
     return state.platform === 'mac' ? t('sched.wake.setupMac') : t('sched.wake.setupLinux');
   }
 
-  private commandBox(command: string): HTMLElement {
+  private commandBox(command: string, platform: ScheduleState['platform']): HTMLElement {
     return h('details', { class: 'sched-command' },
       h('summary', {}, t('sched.wake.byHand')),
-      h('div', { class: 'form-note' }, t('sched.wake.byHandNote')),
+      h('div', { class: 'form-note' }, t(platform === 'windows' ? 'sched.wake.byHandNoteWindows' : 'sched.wake.byHandNote')),
       h('code', {}, command),
       h('button', {
         onclick: async () => {
@@ -317,7 +321,7 @@ export class SchedulePage {
     setUp.dataset.key = 'wake';
     return [
       h('div', { class: wake.state === 'ready' ? 'form-note' : 'sched-warning' }, this.wakeText(state)),
-      ...(wake.state === 'setup' ? [h('div', { class: 'inline sched-actions' }, setUp), this.commandBox(wake.command!)] : []),
+      ...(wake.state === 'setup' ? [h('div', { class: 'inline sched-actions' }, setUp), this.commandBox(wake.command!, state.platform)] : []),
       h('div', { class: 'form-note' }, t('sched.wake.signedIn')),
     ];
   }
@@ -344,7 +348,7 @@ export class SchedulePage {
       m.foot.append(h('button', { class: 'primary', onclick: () => m.close() }, t('btn.ok')));
       return;
     }
-    m.body.append(this.commandBox(state.wake.command!));
+    m.body.append(this.commandBox(state.wake.command!, state.platform));
     const go = h('button', {
       class: 'primary',
       onclick: async () => {

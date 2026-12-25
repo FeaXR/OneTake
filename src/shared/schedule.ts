@@ -71,6 +71,8 @@ export interface WakeStatus {
   state: 'ready' | 'setup' | 'restart' | 'unsupported';
   /** The one-time step as a terminal command, for 'setup'. */
   command?: string;
+  /** Windows, 'ready': the power plan lets it wake on mains power but not on battery. */
+  pluggedInOnly?: true;
 }
 
 export interface ScheduleState {
