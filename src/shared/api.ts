@@ -1,4 +1,5 @@
 import type { CliCommand } from './cli.ts';
+import type { ScheduleApi } from './schedule.ts';
 import type { AudioInfo, ExportProgress, ExportRequest, ExportResult, LoadedAudio, Project, Settings, UpdateState } from './types.ts';
 
 /** The bridge the preload script exposes to the renderer as `window.studio`. */
@@ -45,6 +46,9 @@ export interface StudioApi {
   onShortcutsChanged(cb: () => void): () => void;
   /** Prints a line in the terminal the app was started from (for command-line recordings). */
   cliLog(text: string, error?: boolean): void;
+
+  /** Scheduled recordings; null in the web builds, where no system scheduler can start the page. */
+  schedule: ScheduleApi | null;
 
   saveProject(wavPath: string, project: Project): Promise<void>;
   getSettings(): Promise<Settings>;

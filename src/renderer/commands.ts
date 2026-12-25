@@ -89,6 +89,7 @@ export const DEFAULT_SHORTCUTS: Record<string, string[]> = {
   'zoom.fit': ['F'],
   'zoom.selection': ['Z'],
   'rec.start': ['Ctrl+R'],
+  'rec.schedule': ['Ctrl+Shift+R'],
   'view.followLive': ['L'],
   'app.settings': ['Ctrl+,'],
   'app.shortcuts': ['?'],

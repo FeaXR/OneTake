@@ -19,6 +19,7 @@ Most audio editors work the other way round: many tracks in, one file out. One T
 - **Several output folders.** Files go to the session's default folder, or to any other folder you add for them.
 - **Folder rules for names.** A rule can fill in the repetitive start of each filename: the next free number in the folder, the order within the recording, the date from the WAV's name, or a per-file type such as SH / HSZ. You type only the rest.
 - **Record and edit at the same time.** Record from an audio interface (such as a Focusrite Scarlett) into a new 24-bit WAV, and mark, play and export finished pieces while the recording goes on.
+- **Scheduled recordings.** Record once, every week or every month, or add a whole event from a template with just its date and time. The system starts One Take when it is closed, and wakes the computer from sleep (desktop app).
 - **Built for long files.** A 90-minute 24-bit recording opens in about 3 seconds and stays smooth while zooming and scrolling. The waveform overview is cached, so reopening is instant.
 - **Mouse or keyboard.** Every action works with the mouse, and every action can also have a shortcut. Mark files with I/O and cuts with X while listening, and rebind any key in Settings.
 - **Hear the result.** Playback skips the cuts by default, joining them with the same crossfade as the export, and inside the selected segment it plays that file's fade-in and fade-out too. Two buttons on each file play just its start or its end, to check the fades quickly.
@@ -138,6 +139,29 @@ Press **Record** in the toolbar (Ctrl+R) to record a new WAV instead of opening 
 - The meter shows both inputs; **CLIP** lights up when an input reaches full scale and stays lit until you click it.
 - **Stop** asks first, then finishes the WAV. The computer is kept from going to sleep while recording.
 - **Nothing is lost when something goes wrong.** Audio is written to the WAV as it arrives, and every second the header is updated and everything is pushed to the disk. If the app is killed, crashes or the power goes off, the next start repairs the file from what reached the disk (the window says so), so at most the last second is lost. Shutting down or logging out while recording finishes the file without asking.
+
+#### Scheduled recordings
+
+**Settings → Schedule** (or the calendar button beside **Record**, Ctrl+Shift+R) plans recordings in the desktop app. The system's own scheduler starts One Take for them, so it can be closed: Task Scheduler on Windows, launchd on a Mac, systemd user timers on Linux (cron where there is no systemd).
+
+- **New recording**: once on a date, weekly on chosen days, or monthly on a day such as the 2nd. Months without the chosen day (the 31st, say) are left out. Set the start, the length (up to 24 hours), the folder and the input.
+- **Names** can have parts that are filled in for each recording: `{mmdd}` 1227, `{date}` 261227, `{year}`, `{month}`, `{day}`, `{weekday}`, `{time}` 1900, `{hour}`, `{minute}` and `{event}`. Start a name with `{mmdd}_` if folder rules should read the date from it. An existing file is never overwritten; a number is added.
+- **Event templates** are for events that always run the same way. List the recordings once, each with its start relative to the event's, then **Add event** with a date and time (or a weekly or monthly repeat) schedules them all. A recording that directly follows another starts 5 seconds early (adjustable), so nothing is lost between them. Each can still be edited alone, and the event is deleted as one. Changing a template leaves events already added as they are.
+- One Take is started a minute early and begins on the second. If you put the computer to sleep in that last minute, it is woken again shortly before the start. If the computer was off or asleep, a recording whose time is not over yet records the rest of it; otherwise it is listed as missed under **Recent**. After a full shutdown, a Mac and cron do not catch up by themselves.
+- Stay signed in, as recording needs your session. A computer that is switched off is not started.
+- Delete your schedules before uninstalling One Take; the uninstaller does not remove the system's entries.
+
+**Waking the computer from sleep**
+
+| System | What it needs |
+| --- | --- |
+| Windows | Nothing, if the power plan allows wake timers (Control Panel → Power Options → Sleep). |
+| Linux, systemd 254 or newer | Usually nothing. |
+| Linux, older systemd | A one-time setup with `sudo`, then a restart. |
+| Linux without systemd | Not possible; leave the computer awake. |
+| macOS | A one-time setup with `sudo`. |
+
+Where the setup is needed, One Take says so each time you schedule something, and **Set up waking** does it after asking for an administrator's password (the same command can be copied to a terminal). On Linux it adds `/etc/systemd/system/user@.service.d/one-take-wake.conf`, which lets users' timers wake the computer. On a Mac it adds `/etc/sudoers.d/one-take`, which lets your user set and cancel wake times with `pmset`, and nothing else, without a password. Delete the file to undo it.
 
 #### Recording from the command line
 
@@ -278,7 +302,7 @@ Settings are split into pages: **Interface**, **Fades & export**, **Equalizer**,
 - **Volume and bitrate presets:** the buttons each file offers. Volume is 1–100% or **Original** (no maximization: the level stays as recorded); bitrates are the ones an MP3 can have.
 - **Files use:** the peak target and bitrate for files that no folder rule covers.
 - **Updates:** look for a new version when the app starts, or check now (see [Updates](#updates)).
-- **Settings file:** **Export settings…** saves the parts you tick (language, theme, file list, fades, folder rules, export options including the equalizer, last recording, updates, keyboard shortcuts) to a JSON file, and **Import settings…** loads them on another computer or from a backup. On import you choose which parts to replace; parts the file does not have are greyed out, and everything you leave unticked stays as it is.
+- **Settings file:** **Export settings…** saves the parts you tick (language, theme, file list, fades, folder rules, export options including the equalizer, last recording, updates, keyboard shortcuts, event templates, scheduled recordings) to a JSON file, and **Import settings…** loads them on another computer or from a backup. On import you choose which parts to replace; parts the file does not have are greyed out, and everything you leave unticked stays as it is. Event templates and scheduled recordings are added to yours; one you already have is replaced. Scheduled recordings are not ticked on import, as two computers with the same schedule both record. One-off recordings whose time has passed are left out, and One Take lists the ones whose folder or input is not on this computer.
 
 Settings are stored in `%APPDATA%\One Take` on Windows, `~/Library/Application Support/One Take` on macOS and `~/.config/One Take` on Linux. The server version keeps them in its `/config` folder, and the browser-only version in the browser's storage for the site. Versions from before the rename called the app Studio Audio Editor; its settings and sessions folders are moved to the new names on the first start.
 

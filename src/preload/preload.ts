@@ -27,6 +27,16 @@ const api: StudioApi = {
   onSettingsChanged: (cb) => subscribe('settings:changed', cb),
   onShortcutsChanged: (cb) => subscribe('shortcuts:changed', cb),
   cliLog: (text, error = false) => ipcRenderer.send('app:cliLog', text, error),
+  schedule: {
+    get: () => ipcRenderer.invoke('sched:get'),
+    save: (schedules) => ipcRenderer.invoke('sched:save', schedules),
+    remove: (ids) => ipcRenderer.invoke('sched:remove', ids),
+    saveTemplate: (template) => ipcRenderer.invoke('sched:saveTemplate', template),
+    removeTemplate: (id) => ipcRenderer.invoke('sched:removeTemplate', id),
+    setUpWake: () => ipcRenderer.invoke('sched:setUpWake'),
+    report: (run) => ipcRenderer.send('sched:report', run),
+    onChanged: (cb) => subscribe('sched:changed', cb),
+  },
 
   saveProject: (wavPath, project) => ipcRenderer.invoke('project:save', wavPath, project),
   getSettings: () => ipcRenderer.invoke('settings:get'),

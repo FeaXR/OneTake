@@ -1,6 +1,7 @@
-import { formatNumber, t, translateCodes } from '../shared/i18n/index.ts';
+import { formatNumber, getLanguage, t, translateCodes } from '../shared/i18n/index.ts';
 import { formatTime } from '../shared/time.ts';
 import { freeName, parseDuration, withWav, type CliCommand } from '../shared/cli.ts';
+import { atClock, expandName, type DueRecording } from '../shared/schedule.ts';
 import type { AudioInfo } from '../shared/types.ts';
 import { filenameProblem } from '../shared/validate.ts';
 import type { CaptureBlock } from './capture-worklet.ts';
@@ -14,6 +15,11 @@ import { InputCapture, InputsBlockedError, listInputs } from './recorder.ts';
 
 /** Longest wait for the last samples when stopping. */
 const FLUSH_TIMEOUT_MS = 1000;
+/** A scheduled recording that starts this much after its time is late, and still ends on time. */
+const LATE_MS = 2000;
+/** How long, and how often, a scheduled recording looks for its input. */
+const INPUT_WAIT_MS = 60_000;
+const INPUT_RETRY_MS = 3000;
 const basename = (p: string) => p.replace(/^.*[\\/]/, '');
 const pad2 = (v: number) => String(v).padStart(2, '0');
 
@@ -303,6 +309,7 @@ export class RecordingController {
       await this.startFromCommand(command);
     } catch (err) {
       const text = t('cli.startFailed', { error: errorText(err) });
+      if (command.due) report(command, 'failed', errorText(err));
       toast(text, 'error');
       cliSay(text, true);
     }
@@ -312,6 +319,8 @@ export class RecordingController {
    * Starts recording without the dialog: the input named on the command line (else the last
    * one used), into the folder and name it gives. Unsaved edits are saved first, as nobody may
    * be there to answer; an existing file gets a number added instead of being overwritten.
+   * A scheduled recording arrives a little early: the input is opened and the recording starts
+   * at its time. One that comes late records what is left of its time.
    */
   private async startFromCommand(command: Extract<CliCommand, { kind: 'record' }>): Promise<void> {
     if (this.active) throw new Error(t('err.alreadyRecording'));
@@ -320,35 +329,68 @@ export class RecordingController {
     if (!(await this.host.saveIfDirty())) throw new Error(t('cli.saveFailed'));
 
     const settings = this.editor.settings;
-    const name = command.name ?? withWav(`${todayPrefix()}${settings.recordName}`.replace(/_$/, ''));
+    const { due } = command;
+    const name = command.name === undefined
+      ? withWav(`${todayPrefix()}${settings.recordName}`.replace(/_$/, ''))
+      : withWav(expandName(command.name, new Date(due?.nominal ?? Date.now()), due?.event ?? '', getLanguage()).trim());
     const problem = filenameProblem(name.replace(/\.wav$/i, ''));
     if (problem) throw new Error(t(problem.key, problem.params));
 
-    const inputs = await listInputs(settings.recordInput);
-    if (!inputs.length) throw new Error(t('dlg.rec.noInputs'));
-    const wanted = command.input?.toLowerCase();
-    const input = wanted ? inputs.find((d) => d.label.toLowerCase().includes(wanted)) : inputs[0];
-    if (!input) throw new Error(t('cli.noSuchInput', { name: command.input!, inputs: inputs.map((d) => d.label).join(', ') }));
-
-    this.closeInput();
-    const capture = await InputCapture.open(input.id, (b) => this.onBlock(b), () => void this.onInputLost());
-    this.capture = capture;
+    let input = await this.openCommandInput(command);
+    if (due) {
+      toast(t('toast.schedWaiting', { name: name.replace(/\.wav$/i, '') }), 'info', Math.max(0, due.start - Date.now()));
+      await new Promise<void>((resolve) => atClock(due.start, resolve));
+      // Someone may have used the window meanwhile.
+      if (this.active) throw new Error(t('err.alreadyRecording'));
+      // The computer slept while waiting, or the input went away: it may be back by now.
+      if (!this.capture || Date.now() - due.start > LATE_MS) {
+        this.closeDialog?.();
+        input = await this.openCommandInput(command);
+      }
+      if (!(await this.host.saveIfDirty())) throw new Error(t('cli.saveFailed'));
+    }
+    const late = !!due && Date.now() - due.start > LATE_MS;
+    const lengthSec = late ? (due.end - Date.now()) / 1000 : command.durationSec ?? null;
     const file = freeName(name, await window.studio.listFiles(command.dir));
     this.fromCommand = true;
     try {
-      await this.start(command.dir, file, command.durationSec ?? null, command.stopOnSilence === true);
+      await this.start(command.dir, file, lengthSec, command.stopOnSilence === true);
     } catch (err) {
       this.closeInput();
       this.fromCommand = false;
       throw err;
     }
-    cliSay(command.durationSec
-      ? t('cli.recordingFor', { path: this.path, input: input.label, time: formatTime(command.durationSec, 0) })
-      : t('cli.recordingUntilStopped', { path: this.path, input: input.label }));
+    if (due) report(command, late ? 'late' : 'recorded', this.path);
+    cliSay(lengthSec
+      ? t('cli.recordingFor', { path: this.path, input, time: formatTime(lengthSec, 0) })
+      : t('cli.recordingUntilStopped', { path: this.path, input }));
     if (command.stopOnSilence) {
       cliSay(t('cli.stopOnSilence', { floor: formatNumber(settings.silenceFloorDb, 0), time: formatTime(settings.silenceHoldSec, 0) }));
     }
     if (file !== name) toast(t('cli.renamed', { name, file }));
+  }
+
+  /**
+   * Opens the input a command asks for; returns its name. Right after waking up an interface can
+   * take a while to appear, so a scheduled recording keeps trying for a minute (at least until a minute past its start).
+   */
+  private async openCommandInput(command: Extract<CliCommand, { kind: 'record' }>): Promise<string> {
+    const giveUp = Math.max(command.due?.start ?? 0, Date.now()) + INPUT_WAIT_MS;
+    for (;;) {
+      try {
+        const inputs = await listInputs(this.editor.settings.recordInput);
+        if (!inputs.length) throw new Error(t('dlg.rec.noInputs'));
+        const wanted = command.input?.toLowerCase();
+        const input = wanted ? inputs.find((d) => d.label.toLowerCase().includes(wanted)) : inputs[0];
+        if (!input) throw new Error(t('cli.noSuchInput', { name: command.input!, inputs: inputs.map((d) => d.label).join(', ') }));
+        this.closeInput();
+        this.capture = await InputCapture.open(input.id, (b) => this.onBlock(b), () => void this.onInputLost());
+        return input.label;
+      } catch (err) {
+        if (!command.due || Date.now() > giveUp) throw err;
+        await new Promise((resolve) => setTimeout(resolve, INPUT_RETRY_MS));
+      }
+    }
   }
 
   // ---------- Samples ----------
@@ -469,6 +511,15 @@ export class RecordingController {
     this.capture?.close();
     this.capture = null;
   }
+}
+
+/** Tells the main process how a scheduled recording went. */
+function report(command: Extract<CliCommand, { kind: 'record' }>, outcome: 'recorded' | 'late' | 'failed', detail: string): void {
+  const due: DueRecording = command.due!;
+  window.studio.schedule?.report({
+    id: due.id, at: due.start, outcome, detail,
+    name: expandName(command.name ?? '', new Date(due.nominal), due.event, getLanguage()),
+  });
 }
 
 /** A line in the terminal the app was started from. */

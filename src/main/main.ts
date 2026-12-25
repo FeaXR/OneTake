@@ -1,15 +1,19 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, powerMonitor, powerSaveBlocker, shell, systemPreferences } from 'electron';
-import { randomUUID } from 'node:crypto';
+import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, powerMonitor, powerSaveBlocker, shell, systemPreferences } from 'electron';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
-import { codedError, resolveLanguage, setLanguage, t } from '../shared/i18n/index.ts';
+import { codedError, getLanguage, resolveLanguage, setLanguage, t } from '../shared/i18n/index.ts';
 import { assertDrivesAvailable } from './drives.ts';
 import type { AudioInfo, ExportRequest, LoadedAudio, Project, Settings, UpdateState } from '../shared/types.ts';
 import { runExport } from './exporter.ts';
 import { loadPeaks, savePeaks } from './peaks.ts';
 import { LEGACY_FOLDER, moveLegacyFolder } from './legacy-folders.ts';
+import { detectBackend } from './os-schedule.ts';
 import { repairRecording, WavRecorder } from './recorder.ts';
+import { Schedules } from './schedules.ts';
+import { wakerFor } from './wake.ts';
+import type { EventTemplate, Schedule, ScheduleRun } from '../shared/schedule.ts';
 import { Updater } from './updates.ts';
 import { DEVELOPER_PAGE, REPOSITORY_PAGE } from '../shared/links.ts';
 import { APP_FOLDER } from './session-path.ts';
@@ -43,6 +47,10 @@ interface WindowState {
   /** A WAV sent to this window that it has not loaded yet, so the window no longer counts as empty. */
   opening: string | null;
   startupCommand: CliCommand | null;
+  /** The page has asked for its startup command, so it hears later ones. */
+  ready: boolean;
+  /** Until when (ms) the window is spoken for by a recording that has not started yet. */
+  claimedUntil: number;
 }
 
 /** Open windows by their page's id, which is how IPC messages say where they come from. */
@@ -56,6 +64,9 @@ let updater: Updater | null = null;
 const UPDATE_CHECK_DELAY_MS = 3000;
 /** The app can stay open for days (a recording, a long edit), so it looks again now and then. */
 const UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;
+
+/** Two recordings that start at the same moment each get a window; one that failed to start frees it again. */
+const CLAIM_MS = 30_000;
 
 /** The state of the window a message came from. */
 function stateOf(sender: Electron.WebContents): WindowState {
@@ -213,7 +224,8 @@ function createWindow(open: { file?: string | null; command?: CliCommand | null 
   });
   const ws: WindowState = {
     win, openedWav: null, dirty: false, forceClose: false, exportAbort: null, recording: null,
-    startupFile: open.file ?? null, startupCommand: open.command ?? null, opening: open.file ?? null,
+    startupFile: open.file ?? null, startupCommand: open.command ?? null, opening: open.file ?? null, ready: false,
+    claimedUntil: open.command?.kind === 'record' ? Date.now() + CLAIM_MS : 0,
   };
   const id = win.webContents.id;
   windows.set(id, ws);
@@ -290,7 +302,7 @@ function show(ws: WindowState): void {
  * A window with nothing in it: no file (open or on its way), no recording. Only these are
  * taken over by a launch from outside; every other launch gets a window of its own.
  */
-const empty = (ws: WindowState) => !ws.openedWav && !ws.opening && !ws.recording;
+const empty = (ws: WindowState) => !ws.openedWav && !ws.opening && !ws.recording && ws.claimedUntil < Date.now();
 
 /** The empty window to use for a launch from outside: the one used last if it is empty, else any. */
 const emptyWindow = () => [lastFocused, ...windows.values()].find((ws): ws is WindowState => !!ws && empty(ws));
@@ -322,11 +334,16 @@ function runCommand(command: CliCommand): void {
   if (command.kind === 'record') {
     const target = emptyWindow();
     if (!target) {
-      createWindow({ command });
+      // Timers of a page nobody looks at (a locked screen) are slowed down, which would start it late.
+      createWindow({ command }).win.webContents.setBackgroundThrottling(!command.due);
       return;
     }
+    if (command.due) target.win.webContents.setBackgroundThrottling(false);
     show(target);
-    target.win.webContents.send('app:command', command);
+    target.claimedUntil = Date.now() + CLAIM_MS;
+    // A page still loading picks it up when it is ready.
+    if (target.ready) target.win.webContents.send('app:command', command);
+    else target.startupCommand = command;
     return;
   }
   if (command.kind !== 'stop') return;
@@ -482,7 +499,7 @@ function registerIpc(): void {
   ipcMain.handle('update:check', () => updater!.check());
   ipcMain.handle('update:install', (e): UpdateState => {
     // The asking window has made sure of its own work; a restart must not cut off another's.
-    const busy = [...windows.values()].some((ws) => ws.win.webContents !== e.sender && (ws.recording || ws.exportAbort || ws.dirty));
+    const busy = schedules.holding || [...windows.values()].some((ws) => ws.win.webContents !== e.sender && (ws.recording || ws.exportAbort || ws.dirty));
     if (busy) return { status: 'error', message: t('update.otherWindowBusy') };
     updater!.install();
     return updater!.state;
@@ -520,6 +537,7 @@ function registerIpc(): void {
     const ws = stateOf(e.sender);
     const command = ws.startupCommand;
     ws.startupCommand = null;
+    ws.ready = true;
     return command;
   });
   ipcMain.handle('app:takeRecovered', () => {
@@ -527,6 +545,14 @@ function registerIpc(): void {
     recovered = [];
     return r;
   });
+  ipcMain.handle('sched:get', () => schedules.state());
+  ipcMain.handle('sched:save', (_e, list: Schedule[]) => schedules.save(list));
+  ipcMain.handle('sched:remove', (_e, ids: string[]) => schedules.remove(ids));
+  ipcMain.handle('sched:saveTemplate', (_e, template: EventTemplate) => schedules.saveTemplate(template));
+  ipcMain.handle('sched:removeTemplate', (_e, id: string) => schedules.removeTemplate(id));
+  ipcMain.handle('sched:setUpWake', () => schedules.setUpWake());
+  ipcMain.on('sched:report', (_e, scheduleRun: ScheduleRun) => void schedules.report(scheduleRun));
+
   // What a command-line recording does is also printed in the terminal that started the app.
   ipcMain.on('app:cliLog', (_e, text: string, error: boolean) => (error ? console.error : console.log)(`One Take: ${text}`));
 }
@@ -536,6 +562,61 @@ function registerIpc(): void {
 moveLegacyFolder(join(app.getPath('appData'), LEGACY_FOLDER), app.getPath('userData'));
 moveLegacyFolder(join(app.getPath('documents'), LEGACY_FOLDER), join(app.getPath('documents'), APP_FOLDER));
 configureStore({ userData: app.getPath('userData'), sessions: join(app.getPath('documents'), APP_FOLDER, 'Sessions') });
+
+/**
+ * The program the system starts for a schedule. An AppImage and the portable .exe run from a
+ * temporary folder, so their own file is named; on a Mac `open` starts the app, which makes the
+ * permission for the microphone the app's own.
+ */
+function scheduledCommand(id: string): string[] {
+  const args: string[] = [];
+  if (!app.isPackaged) args.push(app.getAppPath());
+  if (process.env.APPIMAGE || app.commandLine.hasSwitch('no-sandbox')) args.push('--no-sandbox');
+  if (app.commandLine.hasSwitch('user-data-dir')) args.push(`--user-data-dir=${app.getPath('userData')}`);
+  args.push('--run-scheduled', id);
+  if (process.platform === 'darwin' && app.isPackaged) {
+    return ['/usr/bin/open', '-n', '-a', resolve(process.execPath, '..', '..', '..'), '--args', ...args];
+  }
+  return [process.env.APPIMAGE ?? process.env.PORTABLE_EXECUTABLE_FILE ?? process.execPath, ...args];
+}
+
+/** Keeps the computer awake from the system's start of the app until the recording begins. */
+let holdBlocker: number | null = null;
+/** The blocker is let go a little later than the hold, when the recording has its own. */
+const HOLD_RELEASE_MS = 30_000;
+
+const schedules = new Schedules({
+  dir: app.getPath('userData'),
+  // The entries carry a mark made from the settings folder, so another copy of the app keeps its own.
+  backend: () => detectBackend(createHash('sha1').update(app.getPath('userData')).digest('hex').slice(0, 6), app.getPath('temp')),
+  waker: (backend) => wakerFor(backend),
+  command: scheduledCommand,
+  platform: process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'mac' : 'linux',
+  dispatch: runCommand,
+  onHold: (holding) => {
+    if (holding) {
+      holdBlocker ??= powerSaveBlocker.start('prevent-app-suspension');
+      return;
+    }
+    setTimeout(() => {
+      if (holdBlocker === null || schedules.holding) return;
+      powerSaveBlocker.stop(holdBlocker);
+      holdBlocker = null;
+    }, HOLD_RELEASE_MS);
+  },
+  onChanged: (state) => broadcast('sched:changed', state),
+  onTrouble: (r) => {
+    const body = r.outcome === 'missed'
+      ? t('sched.notify.missed', { name: r.name, time: new Date(r.at).toLocaleString(getLanguage(), { dateStyle: 'medium', timeStyle: 'short' }) })
+      : t('sched.notify.failed', { name: r.name, error: r.detail });
+    console.error(`One Take: ${body}`);
+    if (Notification.isSupported()) new Notification({ title: 'One Take', body }).show();
+  },
+  noBackendText: () => t('sched.err.noScheduler'),
+});
+
+/** The app was started only for a schedule with nothing to record: a moment for a notification, then it closes. */
+const NOTHING_DUE_QUIT_MS = 5000;
 
 /**
  * No menu bar on Windows and Linux: everything is in the toolbar. A Mac always has a menu bar,
@@ -567,6 +648,7 @@ app.on('open-file', (e, path) => {
 if (!app.requestSingleInstanceLock({ command: startupCommand })) {
   // The running copy carries out the command and prints what happens in its own terminal.
   if (startupCommand?.kind === 'record') console.log('One Take: already running; the recording starts there.');
+  if (startupCommand?.kind === 'scheduled') console.log('One Take: already running; the scheduled recording is made there.');
   if (startupCommand?.kind === 'stop') console.log('One Take: asked the running app to stop recording.');
   if (startupCommand?.kind === 'newWindow') console.log('One Take: opened a new window in the running app.');
   app.quit();
@@ -578,6 +660,7 @@ if (!app.requestSingleInstanceLock({ command: startupCommand })) {
   app.on('second-instance', (_e, argv, workingDirectory, additionalData) => {
     const command = (additionalData as { command?: CliCommand | null } | null)?.command ?? null;
     if (command?.kind === 'record' || command?.kind === 'stop') return runCommand(command);
+    if (command?.kind === 'scheduled') return void app.whenReady().then(() => schedules.start(command.id));
     const files = command ? [] : wavsFromArgs(argv, workingDirectory);
     for (const file of files) openFromOutside(file);
     // Starting the app again while it runs (the menu, a middle click on the taskbar icon, a
@@ -602,7 +685,13 @@ if (!app.requestSingleInstanceLock({ command: startupCommand })) {
     registerIpc();
     // A recording from the command line takes the first window; files then get windows of their own.
     const [first, ...others] = startupCommand ? [null, ...startupFiles] : startupFiles;
-    createWindow({ file: first ?? null, command: startupCommand?.kind === 'newWindow' ? null : startupCommand });
+    if (startupCommand?.kind === 'scheduled') {
+      const due = await schedules.start(startupCommand.id);
+      if (!due) setTimeout(() => windows.size || app.quit(), NOTHING_DUE_QUIT_MS);
+      // A late one has its window already; one that waits for its time gets a window to show the app is there.
+      else if (!windows.size) createWindow();
+    } else createWindow({ file: first ?? null, command: startupCommand?.kind === 'newWindow' ? null : startupCommand });
+    void schedules.sync();
     newWindowShortcuts();
     for (const file of others) createWindow({ file });
     startupFiles = [];
@@ -640,4 +729,8 @@ function newWindowShortcuts(): void {
   }
 }
 
-app.on('window-all-closed', () => void stopAllRecordings().finally(() => app.quit()));
+app.on('window-all-closed', () => {
+  // A scheduled recording about to start opens its own window.
+  if (schedules.holding) return;
+  void stopAllRecordings().finally(() => app.quit());
+});

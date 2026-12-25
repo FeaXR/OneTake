@@ -1,4 +1,5 @@
 // The desktop app's command line: start a recording, or stop the one that is running.
+import { isScheduleId, type DueRecording } from './schedule.ts';
 
 /** What the command line asks for. Paths are absolute (resolved against the caller's folder). */
 export type CliCommand =
@@ -14,7 +15,11 @@ export type CliCommand =
       input?: string;
       /** Also stops when the input stays digitally silent (the level and time are in the settings). */
       stopOnSilence?: true;
+      /** Set for a scheduled recording: which one it is, and exactly when it starts and ends. */
+      due?: DueRecording;
     }
+  /** The system's scheduler started the app for this schedule (see main/schedules.ts). */
+  | { kind: 'scheduled'; id: string }
   /** Stops every recording, or only the one whose file is `name` (or `name` with a number added). */
   | { kind: 'stop'; name?: string }
   /** An empty window: in the running app if there is one, else the app starts as usual. */
@@ -35,7 +40,8 @@ export const CLI_USAGE = `Usage:
   --dir <folder>    Where the WAV goes (default: the current folder). Made if missing.
   --name <file>     File name (default: today's MMDD_ and the last recording's name).
                     ".wav" is added if missing; an existing file is never overwritten,
-                    a number is added instead: "name (2).wav".
+                    a number is added instead: "name (2).wav". {date}, {mmdd}, {time},
+                    {weekday} and the other parts of scheduled names are filled in.
   --duration <time> Stop by itself after this long: 90 (seconds), 90s, 45m, 2h, 1h30m,
                     1:30 (minutes:seconds) or 1:30:00. Without it, record until stopped.
   --input <name>    Audio input whose name contains this (default: the last one used).
@@ -43,6 +49,9 @@ export const CLI_USAGE = `Usage:
                     below the level set in Settings → Recording (for example when the
                     feed is switched off upstream). With --duration, whichever comes first.
   --stop            Stop every recording that is running; with --name, only that one.
+  --run-scheduled <id>
+                    Used by the system's scheduler for the recordings planned in
+                    Settings → Schedule.
   --new-window      Open an empty window, or bring forward one that is open already
                     (starting One Take again while it runs does the same).
   file.wav ...      Open WAVs, each in a window of its own.
@@ -57,6 +66,11 @@ const FLAG_OPTIONS = ['stop-on-silence'] as const;
  * as Chromium's own switches or a WAV to open, are left alone; null means none of ours is there.
  */
 export function parseCli(args: readonly string[], cwd: string, resolvePath: (cwd: string, p: string) => string): CliResult {
+  const scheduled = args.indexOf('--run-scheduled');
+  if (scheduled >= 0) {
+    const id = args[scheduled + 1];
+    return isScheduleId(id) ? { command: { kind: 'scheduled', id } } : { error: '--run-scheduled needs the id of a schedule' };
+  }
   let action: 'record' | 'stop' | 'help' | 'new-window' | null = null;
   const values: Partial<Record<ValueOption, string>> = {};
   const flags = new Set<string>();

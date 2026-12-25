@@ -73,3 +73,9 @@ test('an existing name gets the first free number', () => {
   assert.equal(freeName('a.wav', ['A.WAV']), 'a (2).wav');
   assert.equal(freeName('a.wav', ['a.wav', 'a (2).wav', 'a (3).WAV']), 'a (4).wav');
 });
+
+test('the start by the system names its schedule', () => {
+  assert.deepEqual(parse('.', '--no-sandbox', '--run-scheduled', 'abc123'), { command: { kind: 'scheduled', id: 'abc123' } });
+  assert.ok('error' in parse('--run-scheduled'));
+  assert.ok('error' in parse('--run-scheduled', '../x'));
+});
