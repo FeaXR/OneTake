@@ -13,6 +13,8 @@ export type Repeat =
 
 /** What to record: the same for a single schedule and an item of an event template. */
 export interface RecordingSpec {
+  /** What the lists call it, to tell what it is for; without it they show the file name. */
+  label?: string;
   /** File name, with {date}, {time} and the other NAME_TOKENS filled in when it starts. */
   name: string;
   dir: string;
@@ -20,6 +22,15 @@ export interface RecordingSpec {
   input: string;
   durationSec: number;
   stopOnSilence: boolean;
+}
+
+/** What the recordings of one event share. */
+export interface ScheduledEvent {
+  id: string;
+  name: string;
+  /** The template it was made from, whose changes it follows, and the time of day it was given. */
+  template?: string;
+  time?: string;
 }
 
 export interface Schedule extends RecordingSpec {
@@ -32,12 +43,16 @@ export interface Schedule extends RecordingSpec {
   offsetSec: number;
   /** Starts this much earlier, over the end of the event's previous item, so nothing is lost between them. */
   leadSec: number;
-  event?: { id: string; name: string };
+  event?: ScheduledEvent;
+  /** The template item it was made from. */
+  item?: string;
   /** When it was last saved (ms): anything due before that is not a missed recording. */
   since: number;
 }
 
 export interface TemplateItem extends RecordingSpec {
+  /** Tells the items apart when the template changes. Stored templates always have it (withItemIds). */
+  id?: string;
   /**
    * Seconds after the event's start. With `at`, its distance from the template's first fixed
    * time: only versions that do not know `at` go by it.
@@ -96,6 +111,7 @@ export interface ScheduleApi {
   /** Adds the schedules, or replaces those with the same id. */
   save(schedules: Schedule[]): Promise<ScheduleState>;
   remove(ids: string[]): Promise<ScheduleState>;
+  /** Adds or replaces a template; the events made from it change along. */
   saveTemplate(template: EventTemplate): Promise<ScheduleState>;
   removeTemplate(id: string): Promise<ScheduleState>;
   /** Does the one-time wake setup; the system asks for an administrator's password. */
@@ -310,19 +326,136 @@ export function schedulesFromTemplate(
   now: number,
   newId: () => string,
 ): Schedule[] {
-  const group = { id: newId(), name: event.name };
+  // An event with only fixed times starts with the first of them, whatever time was given.
+  const first = Math.min(...template.items.map((item) => parseClock(item.at ?? '') ?? Infinity));
+  const time = needsEventTime(template) ? event.time : template.items.find((item) => parseClock(item.at!) === first)?.at ?? event.time;
+  const group: ScheduledEvent = { id: newId(), name: event.name, template: template.id, time };
   const startOf = (item: TemplateItem) => (item.at === undefined ? (parseClock(event.time) ?? 0) + item.offsetSec : parseClock(item.at) ?? 0);
   const items = [...template.items].sort((a, b) => startOf(a) - startOf(b));
   return items.map((item, i) => {
     const previousEnds = Math.max(-Infinity, ...items.slice(0, i).map((p) => startOf(p) + p.durationSec));
     const follows = previousEnds > -Infinity && startOf(item) - previousEnds < template.overlapSec;
-    const { offsetSec, at, ...spec } = item;
+    const { offsetSec, at, id, ...spec } = item;
     return {
-      ...spec, id: newId(), enabled: true, repeat: event.repeat, time: at ?? event.time,
+      ...spec, id: newId(), ...(id ? { item: id } : {}), enabled: true, repeat: event.repeat, time: at ?? event.time,
       offsetSec: at === undefined ? offsetSec : 0, leadSec: follows ? template.overlapSec : 0, event: group, since: now,
     };
   });
 }
+
+/** The template with an id for each item; those from versions without them are numbered, so every copy gets the same. */
+export function withItemIds(template: EventTemplate): EventTemplate {
+  const used = new Set<string>();
+  const items = template.items.map((item) => {
+    const id = isScheduleId(item.id) && !used.has(item.id) ? item.id : undefined;
+    if (id) used.add(id);
+    return { ...item, id };
+  });
+  return {
+    ...template,
+    items: items.map((item, i) => {
+      if (item.id) return item;
+      let n = i + 1;
+      while (used.has(`i${n}`)) n++;
+      used.add(`i${n}`);
+      return { ...item, id: `i${n}` };
+    }),
+  };
+}
+
+/** Schedules by event, in the order of the list; single recordings are left out. */
+function byEvent(schedules: Schedule[]): Map<string, Schedule[]> {
+  const events = new Map<string, Schedule[]>();
+  for (const s of schedules) if (s.event) events.set(s.event.id, [...(events.get(s.event.id) ?? []), s]);
+  return events;
+}
+
+/**
+ * Ties events added by versions that did not note their template to it, so they follow its
+ * changes too: only when every recording is still as in exactly one template.
+ */
+export function linkToTemplates(schedules: Schedule[], templates: EventTemplate[]): Schedule[] {
+  const linked = new Map<string, Schedule>();
+  for (const parts of byEvent(schedules).values()) {
+    if (parts[0].event!.template) continue;
+    const matches = templates.flatMap((template) => {
+      const left = [...template.items];
+      const items = parts.map((part) => {
+        const i = left.findIndex((item) => item.name === part.name && item.dir === part.dir && item.input === part.input && item.durationSec === part.durationSec
+          && (item.at === undefined ? item.offsetSec === part.offsetSec : item.at === part.time && !part.offsetSec));
+        return i < 0 ? undefined : left.splice(i, 1)[0];
+      });
+      return items.every((item) => item !== undefined) ? [{ template, items }] : [];
+    });
+    if (matches.length !== 1) continue;
+    const [{ template, items }] = matches;
+    const time = parts.find((_, i) => items[i].at === undefined)?.time ?? parts[0].time;
+    parts.forEach((part, i) => linked.set(part.id, { ...part, event: { ...part.event!, template: template.id, time }, item: items[i].id }));
+  }
+  return schedules.map((s) => linked.get(s.id) ?? s);
+}
+
+const SPEC_KEYS = ['label', 'name', 'dir', 'input', 'durationSec', 'stopOnSilence', 'leadSec'] as const;
+
+/**
+ * The schedules after a template changed from `before` to `after`: events made from it follow.
+ * What was changed by hand in an event stays, as do recordings deleted from it, one that is under
+ * way, and a start whose new time has already passed. `touched` are the ids changed, added or removed.
+ */
+export function followTemplate(
+  schedules: Schedule[], before: EventTemplate, after: EventTemplate, now: number, newId: () => string,
+): { schedules: Schedule[]; touched: string[] } {
+  const result = new Map<string, Schedule[]>();
+  const touched: string[] = [];
+  for (const [eventId, parts] of byEvent(schedules)) {
+    const { event } = parts[0];
+    if (event!.template !== after.id) continue;
+    const name = event!.name === before.name ? after.name : event!.name;
+    // Most of its recordings say when it is, also when one was moved.
+    const repeats = parts.map((s) => JSON.stringify(s.repeat));
+    const count = (r: string) => repeats.filter((x) => x === r).length;
+    const repeat = JSON.parse(repeats.reduce((a, b) => (count(b) > count(a) ? b : a))) as Repeat;
+    const make = (template: EventTemplate) => schedulesFromTemplate(template, { name, repeat, time: event!.time ?? parts[0].time }, now, newId);
+    const [old, made] = [make(before), make(after)];
+    const shared: ScheduledEvent = { ...event!, name, time: made[0]?.event!.time ?? event!.time };
+    const kept = parts.flatMap((part): Schedule[] => {
+      const underWay = part.repeat.kind === 'once' && timeProblem(part, now) !== null;
+      const [from, to] = [old, made].map((list) => list.find((s) => s.item === part.item));
+      if (underWay || !part.item || !from) return [{ ...part, event: shared }];
+      if (!to) return [];
+      const next: Schedule = { ...part, event: shared };
+      for (const key of SPEC_KEYS) if (part[key] === from[key] && part[key] !== to[key]) Object.assign(next, { [key]: to[key] });
+      if (part.time === from.time && part.offsetSec === from.offsetSec) {
+        const moved = { ...next, time: to.time, offsetSec: to.offsetSec };
+        if (!timeProblem(moved, now)) return [moved];
+      }
+      return [next];
+    });
+    const added = made
+      .filter((s) => !old.some((o) => o.item === s.item) && !parts.some((p) => p.item === s.item) && !timeProblem(s, now))
+      .map((s) => ({ ...s, event: shared, enabled: parts.some((p) => p.enabled) }));
+    const all = [...kept, ...added];
+    result.set(eventId, all);
+    for (const id of new Set([...parts, ...all].map((s) => s.id))) {
+      const [a, b] = [parts, all].map((list) => JSON.stringify(sorted(list.find((s) => s.id === id))));
+      if (a !== b) touched.push(id);
+    }
+  }
+  const placed = new Set<string>();
+  return {
+    touched,
+    schedules: schedules.flatMap((s) => {
+      const parts = s.event && result.get(s.event.id);
+      if (!parts) return [s];
+      if (placed.has(s.event!.id)) return [];
+      placed.add(s.event!.id);
+      return parts;
+    }),
+  };
+}
+
+/** The schedule's fields in a fixed order, to compare. */
+const sorted = (s: Schedule | undefined) => s && Object.entries(s).filter(([, v]) => v !== undefined).sort(([a], [b]) => (a < b ? -1 : 1));
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isSeconds = (v: unknown, max: number): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max;
@@ -330,8 +463,9 @@ const isSeconds = (v: unknown, max: number): v is number => typeof v === 'number
 /** The recording in something read from a file, or null when it could not be scheduled like that. */
 function specOf(v: Record<string, unknown>, event: string): RecordingSpec | null {
   if (typeof v.name !== 'string' || typeof v.dir !== 'string' || typeof v.durationSec !== 'number') return null;
+  const label = typeof v.label === 'string' ? v.label.trim() : '';
   const spec: RecordingSpec = {
-    name: v.name, dir: v.dir, input: typeof v.input === 'string' ? v.input : '', durationSec: v.durationSec, stopOnSilence: v.stopOnSilence === true,
+    ...(label ? { label } : {}), name: v.name, dir: v.dir, input: typeof v.input === 'string' ? v.input : '', durationSec: v.durationSec, stopOnSilence: v.stopOnSilence === true,
   };
   return specProblem(spec, event) ? null : spec;
 }
@@ -348,12 +482,16 @@ function repeatOf(v: unknown): Repeat | null {
 export function readSchedules(list: unknown): Schedule[] {
   return (Array.isArray(list) ? list : []).flatMap((v: unknown): Schedule[] => {
     if (!isObject(v) || !isScheduleId(v.id) || typeof v.time !== 'string') return [];
-    const event = isObject(v.event) && isScheduleId(v.event.id) && typeof v.event.name === 'string' ? { id: v.event.id, name: v.event.name } : undefined;
+    const event = isObject(v.event) && isScheduleId(v.event.id) && typeof v.event.name === 'string' ? {
+      id: v.event.id, name: v.event.name,
+      ...(isScheduleId(v.event.template) ? { template: v.event.template } : {}),
+      ...(typeof v.event.time === 'string' && parseClock(v.event.time) !== null ? { time: v.event.time } : {}),
+    } : undefined;
     const spec = specOf(v, event?.name ?? '');
     const repeat = repeatOf(v.repeat);
     if (!spec || !repeat || !isSeconds(v.offsetSec, MAX_OFFSET_SEC) || !isSeconds(v.leadSec, MAX_OVERLAP_SEC)) return [];
     const s: Schedule = {
-      ...spec, id: v.id, enabled: v.enabled !== false, repeat, time: v.time, offsetSec: v.offsetSec, leadSec: v.leadSec, ...(event ? { event } : {}), since: 0,
+      ...spec, id: v.id, enabled: v.enabled !== false, repeat, time: v.time, offsetSec: v.offsetSec, leadSec: v.leadSec, ...(event ? { event } : {}), ...(isScheduleId(v.item) ? { item: v.item } : {}), since: 0,
     };
     // Whether its time has passed is for the import to say, not for reading the file.
     return timeProblem(s, -Infinity) ? [] : [s];
@@ -368,12 +506,12 @@ export function readTemplates(list: unknown): EventTemplate[] {
     const items = v.items.flatMap((item: unknown): TemplateItem[] => {
       const spec = isObject(item) && isSeconds(item.offsetSec, MAX_OFFSET_SEC) ? specOf(item, name) : null;
       if (!spec) return [];
-      const { offsetSec, at } = item as { offsetSec: number; at?: unknown };
-      if (at === undefined) return [{ ...spec, offsetSec }];
-      return typeof at === 'string' && parseClock(at) !== null ? [{ ...spec, offsetSec, at }] : [];
+      const { offsetSec, at, id } = item as { offsetSec: number; at?: unknown; id?: string };
+      if (at === undefined) return [{ ...spec, id, offsetSec }];
+      return typeof at === 'string' && parseClock(at) !== null ? [{ ...spec, id, offsetSec, at }] : [];
     });
     if (items.length !== v.items.length) return [];
-    return [{ id: v.id, name, overlapSec: isSeconds(v.overlapSec, MAX_OVERLAP_SEC) ? v.overlapSec : DEFAULT_OVERLAP_SEC, items }];
+    return [withItemIds({ id: v.id, name, overlapSec: isSeconds(v.overlapSec, MAX_OVERLAP_SEC) ? v.overlapSec : DEFAULT_OVERLAP_SEC, items })];
   });
 }
 

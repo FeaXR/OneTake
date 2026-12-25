@@ -8,9 +8,9 @@ const rule = { id: 'r1', folder: '/music/sunday', template: '{nn}_{type}', types
 
 const spec = { name: '{mmdd}_x', dir: '/rec', input: 'Scarlett', durationSec: 3600, stopOnSilence: false };
 const schedule: Schedule = {
-  ...spec, id: 'abc1', enabled: false, repeat: { kind: 'weekly', weekdays: [0, 3] }, time: '19:00', offsetSec: 60, leadSec: 5, event: { id: 'e1', name: 'Service' }, since: 0,
+  ...spec, id: 'abc1', enabled: false, repeat: { kind: 'weekly', weekdays: [0, 3] }, time: '19:00', offsetSec: 60, leadSec: 5, label: 'Evening', event: { id: 'e1', name: 'Service', template: 't1', time: '19:00' }, item: 'i1', since: 0,
 };
-const template: EventTemplate = { id: 't1', name: 'Service', overlapSec: 5, items: [{ ...spec, offsetSec: 0 }, { ...spec, offsetSec: 0, at: '09:20' }] };
+const template: EventTemplate = { id: 't1', name: 'Service', overlapSec: 5, items: [{ ...spec, id: 'i1', label: 'Talk', offsetSec: 0 }, { ...spec, id: 'i2', offsetSec: 0, at: '09:20' }] };
 const plans = { templates: [template], schedules: [schedule] };
 
 test('an exported file reads back as the same settings and shortcuts', () => {

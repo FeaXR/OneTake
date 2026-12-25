@@ -14,6 +14,7 @@ import { icons } from './icons.ts';
 import { listInputs } from './recorder.ts';
 
 const RUNS_SHOWN = 10;
+const COLLAPSED_KEY = 'schedule-collapsed';
 /** Monday first, as in most of the app's languages. */
 const WEEKDAYS = [1, 2, 3, 4, 5, 6, 0];
 
@@ -27,6 +28,12 @@ const fullTime = (sec: number) => (sec < 3600 ? `0:${formatTime(sec, 0).padStart
 /** "09:20", with seconds only when there are any, as a time field takes it. */
 const clockText = (sec: number) => new Date(sec * 1000).toISOString().slice(11, sec % 60 ? 19 : 16);
 let fieldCount = 0;
+
+/** The file a schedule makes next, without .wav; what the lists show for one without a name of its own. */
+function fileName(s: Schedule): string {
+  const next = nextOccurrences(s, Date.now())[0];
+  return next ? expandName(s.name, new Date(next.nominal), s.event?.name ?? '', getLanguage()) : s.name;
+}
 
 function repeatText(repeat: Repeat): string {
   if (repeat.kind === 'once') return t('sched.repeat.once');
@@ -94,6 +101,7 @@ function whenFields(initial: { repeat: Repeat; time: string }, changed: () => vo
 /** Name, folder, input, length and the silence switch of one recording. */
 function specFields(initial: RecordingSpec, inputs: string[], inEvent: boolean, changed: () => void) {
   let dir = initial.dir;
+  const label = h('input', { type: 'text', class: 'rec-name', value: initial.label ?? '', placeholder: t('sched.label.optional'), oninput: () => changed() });
   const name = h('input', { type: 'text', class: 'rec-name', spellcheck: false, value: initial.name, oninput: () => changed() });
   const chips = h('div', { class: 'token-chips' }, ...NAME_TOKENS.filter((token) => inEvent || token !== 'event').map((token) => h('button', {
     type: 'button', class: 'token-chip', title: t(`sched.token.${token}`),
@@ -132,6 +140,7 @@ function specFields(initial: RecordingSpec, inputs: string[], inEvent: boolean, 
   return {
     name, chips,
     els: [
+      ...field(t('sched.label'), label, h('div', { class: 'form-note' }, t('sched.label.note'))),
       ...field(t('dlg.rec.name'), name, chips),
       ...field(t('dlg.rec.length'), length, h('div', { class: 'form-note' }, t('sched.lengthNote'))),
       ...field(t('dlg.rec.folder'), folderRow),
@@ -139,6 +148,7 @@ function specFields(initial: RecordingSpec, inputs: string[], inEvent: boolean, 
       ...field(t('dlg.rec.stopOnSilence'), silence),
     ],
     value: (): RecordingSpec => ({
+      ...(label.value.trim() ? { label: label.value.trim() } : {}),
       name: name.value.trim(), dir, input: input.value, durationSec: parseDuration(length.value) ?? 0, stopOnSilence: silence.checked,
     }),
   };
@@ -152,6 +162,8 @@ export class SchedulePage {
   private state: ScheduleState | null = null;
   private readonly unsubscribe: () => void;
   private inputNames: Promise<string[]> | null = null;
+  /** Events whose recordings are folded away, kept for the next time. */
+  private readonly collapsed = new Set((localStorage.getItem(COLLAPSED_KEY) ?? '').split(' ').filter(Boolean));
 
   constructor(api: ScheduleApi, settings: () => Settings) {
     this.api = api;
@@ -263,22 +275,55 @@ export class SchedulePage {
       groups.set(key, [...(groups.get(key) ?? []), s]);
     }
     const ordered = [...groups.values()].sort((a, b) => Math.min(...a.map(next)) - Math.min(...b.map(next)));
-    return h('div', { class: 'sched-list' }, ...ordered.map((group) => {
-      const { event } = group[0];
-      if (!event) return this.scheduleRow(group[0]);
-      return h('div', { class: 'sched-event', role: 'group', 'aria-label': event.name },
-        h('div', { class: 'sched-row' },
-          h('div', { class: 'sched-main' },
-            h('div', { class: 'sched-name' }, event.name),
-            h('div', { class: 'form-note' }, `${repeatText(group[0].repeat)} · ${t('sched.templates.items', { count: group.length })}`)),
-          this.deleteButton(`event-${event.id}`, event.name, t('sched.delete.event', { name: event.name, count: group.length }), () => this.api.remove(group.map((s) => s.id)))),
-        ...group.map((s) => this.scheduleRow(s)));
-    }));
+    return h('div', { class: 'sched-list' }, ...ordered.map((group) => (group[0].event ? this.eventGroup(group, next) : this.scheduleRow(group[0]))));
+  }
+
+  /** An event: a header that switches, folds, renames and deletes it as a whole, over its recordings. */
+  private eventGroup(group: Schedule[], next: (s: Schedule) => number): HTMLElement {
+    const event = group[0].event!;
+    const enabled = group.filter((s) => s.enabled);
+    const on = h('input', {
+      type: 'checkbox', checked: enabled.length === group.length, indeterminate: enabled.length > 0 && enabled.length < group.length,
+      'aria-label': t('sched.enabled', { name: event.name }),
+      onchange: async () => this.warnAboutWake(
+        await this.change(this.api.save(group.filter((s) => s.enabled !== on.checked).map((s) => ({ ...s, enabled: on.checked })))), on.checked),
+    });
+    on.dataset.key = `on-event-${event.id}`;
+    const starts = Math.min(...(enabled.length ? enabled : group).map(next));
+    const parts = h('div', { class: 'sched-parts', id: `sched-parts-${event.id}` }, ...group.map((s) => this.scheduleRow(s)));
+    const toggle = h('button', {
+      class: 'sched-toggle sched-main', 'aria-controls': parts.id,
+      onclick: () => {
+        if (!this.collapsed.delete(event.id)) this.collapsed.add(event.id);
+        // Events that are gone are forgotten here.
+        const ids = new Set(this.state?.schedules.map((s) => s.event?.id));
+        localStorage.setItem(COLLAPSED_KEY, [...this.collapsed].filter((id) => ids.has(id)).join(' '));
+        show();
+      },
+    }, h('span', { class: 'sched-chevron', html: icons.chevron }), h('span', { class: 'sched-main' },
+      h('span', { class: 'sched-name' }, event.name),
+      h('span', { class: 'form-note' }, [
+        repeatText(group[0].repeat), t('sched.templates.items', { count: group.length }),
+        starts === Infinity ? '' : t('sched.next', { time: dateTime(starts) }),
+      ].filter(Boolean).join(' · '))));
+    toggle.dataset.key = `toggle-${event.id}`;
+    const show = () => {
+      parts.hidden = this.collapsed.has(event.id);
+      toggle.setAttribute('aria-expanded', String(!parts.hidden));
+    };
+    show();
+    const rename = h('button', { onclick: () => this.renameEvent(group), 'aria-label': `${t('sched.event.rename')}: ${event.name}` }, t('sched.event.rename'));
+    rename.dataset.key = `rename-${event.id}`;
+    return h('div', { class: 'sched-event', role: 'group', 'aria-label': event.name },
+      h('div', { class: `sched-row sched-head${enabled.length ? '' : ' off'}` }, on, toggle, rename,
+        this.deleteButton(`event-${event.id}`, event.name, t('sched.delete.event', { name: event.name, count: group.length }), () => this.api.remove(group.map((s) => s.id)))),
+      parts);
   }
 
   private scheduleRow(s: Schedule): HTMLElement {
     const next = nextOccurrences(s, Date.now())[0];
-    const name = next ? expandName(s.name, new Date(next.nominal), s.event?.name ?? '', getLanguage()) : s.name;
+    const file = fileName(s);
+    const name = s.label ?? file;
     const on = h('input', {
       type: 'checkbox', checked: s.enabled, 'aria-label': t('sched.enabled', { name }),
       onchange: async () => this.warnAboutWake(await this.change(this.api.save([{ ...s, enabled: on.checked }])), on.checked),
@@ -290,7 +335,7 @@ export class SchedulePage {
     return h('div', { class: `sched-row${s.enabled ? '' : ' off'}` }, on,
       h('div', { class: 'sched-main' },
         h('div', { class: 'sched-name' }, name),
-        h('div', { class: 'form-note' }, `${when} · ${formatTime(s.durationSec, 0)}`)),
+        h('div', { class: 'form-note' }, [when, formatTime(s.durationSec, 0), s.label ? `${file}.wav` : ''].filter(Boolean).join(' · '))),
       edit,
       this.deleteButton(`delete-${s.id}`, name, t('sched.delete.one', { name }), () => this.api.remove([s.id])));
   }
@@ -397,8 +442,8 @@ export class SchedulePage {
   /** Lists the imported recordings whose folder or input is not on this computer. */
   private async checkImported({ templates, schedules }: Plans): Promise<void> {
     const used = [
-      ...templates.flatMap((x) => x.items.map((spec) => ({ label: `${x.name}: ${spec.name}`, spec }))),
-      ...schedules.map((spec) => ({ label: spec.event ? `${spec.event.name}: ${spec.name}` : spec.name, spec })),
+      ...templates.flatMap((x) => x.items.map((spec) => ({ label: `${x.name}: ${spec.label ?? spec.name}`, spec }))),
+      ...schedules.map((spec) => ({ label: spec.event ? `${spec.event.name}: ${spec.label ?? spec.name}` : spec.label ?? spec.name, spec })),
     ];
     const missing = new Set<string>();
     for (const dir of new Set(used.map((u) => u.spec.dir))) {
@@ -436,7 +481,7 @@ export class SchedulePage {
     const error = h('div', { class: 'form-note err', role: 'alert' });
     const read = (): Schedule => ({
       id: existing?.id ?? newScheduleId(), enabled: existing?.enabled ?? true, since: 0,
-      offsetSec: existing?.offsetSec ?? 0, leadSec: existing?.leadSec ?? 0, ...(existing?.event ? { event: existing.event } : {}),
+      offsetSec: existing?.offsetSec ?? 0, leadSec: existing?.leadSec ?? 0, ...(existing?.event ? { event: existing.event } : {}), ...(existing?.item ? { item: existing.item } : {}),
       ...when.value(), ...spec.value(),
     });
     const update = () => {
@@ -475,6 +520,36 @@ export class SchedulePage {
     m.foot.append(h('button', { onclick: () => m.close() }, t('btn.cancel')), save);
   }
 
+  private renameEvent(group: Schedule[]): void {
+    const event = group[0].event!;
+    const m = openModal(t('sched.event.renameTitle'));
+    const error = h('div', { class: 'form-note err', role: 'alert' });
+    const name = h('input', {
+      type: 'text', class: 'rec-name', value: event.name, oninput: () => (error.textContent = ''),
+      onkeydown: (e: KeyboardEvent) => {
+        if (e.key === 'Enter') void rename();
+      },
+    });
+    const save = h('button', { class: 'primary', onclick: () => void rename() }, t('btn.save'));
+    const rename = async () => {
+      const title = name.value.trim();
+      const problem = title ? group.map((s) => issueText(specProblem(s, title))).find(Boolean) : t('sched.err.eventName');
+      if (problem) {
+        error.textContent = problem;
+        return;
+      }
+      save.disabled = true;
+      const state = await this.change(this.api.save(group.map((s) => ({ ...s, event: { ...event, name: title } }))));
+      save.disabled = false;
+      if (state) m.close();
+    };
+    const inFiles = group.some((s) => s.name.includes('{event}'));
+    m.body.append(h('div', { class: 'form-grid' },
+      ...field(t('sched.event.name'), name, inFiles ? h('div', { class: 'form-note' }, t('sched.event.nameInFiles')) : null)), error);
+    m.foot.append(h('button', { onclick: () => m.close() }, t('btn.cancel')), save);
+    name.select();
+  }
+
   private async addEvent(template: EventTemplate | undefined): Promise<void> {
     const templates = this.state?.templates ?? [];
     if (!template) return;
@@ -501,8 +576,8 @@ export class SchedulePage {
       list.replaceChildren(...make().map((s) => {
         const next = timeProblem(s, now) ? undefined : nextOccurrences(s, now)[0];
         return h('div', { class: 'form-note' }, next
-          ? `${dateTime(next.nominal)} – ${new Date(next.end).toLocaleTimeString(getLanguage(), { hour: '2-digit', minute: '2-digit' })} · ${expandName(s.name, new Date(next.nominal), s.event!.name, getLanguage())}.wav`
-          : `${s.offsetSec ? `+${formatTime(s.offsetSec, 0)}` : s.time} · ${s.name}`);
+          ? `${dateTime(next.nominal)} – ${new Date(next.end).toLocaleTimeString(getLanguage(), { hour: '2-digit', minute: '2-digit' })} · ${s.label ? `${s.label} · ` : ''}${fileName(s)}.wav`
+          : `${s.offsetSec ? `+${formatTime(s.offsetSec, 0)}` : s.time} · ${s.label ?? s.name}`);
       }));
     };
     const when = whenFields({ repeat: { kind: 'once', date: dayText(new Date()) }, time: '19:00' }, update);
@@ -547,7 +622,7 @@ export class SchedulePage {
     const error = h('div', { class: 'form-note err', role: 'alert' });
     const name = h('input', { type: 'text', class: 'rec-name', value: existing?.name ?? '', oninput: touch });
     const overlap = h('input', { type: 'number', min: '0', max: String(MAX_OVERLAP_SEC), value: String(existing?.overlapSec ?? DEFAULT_OVERLAP_SEC), oninput: touch });
-    type Row = { el: HTMLElement; title: HTMLElement; kind: HTMLSelectElement; offset: HTMLInputElement; at: HTMLInputElement; spec: ReturnType<typeof specFields> };
+    type Row = { id: string; el: HTMLElement; title: HTMLElement; kind: HTMLSelectElement; offset: HTMLInputElement; at: HTMLInputElement; spec: ReturnType<typeof specFields> };
     const rows: Row[] = [];
     const list = h('div', { class: 'naming-rules' });
     const renumber = () => rows.forEach((r, i) => (r.title.textContent = t('sched.template.item', { n: i + 1 })));
@@ -575,7 +650,7 @@ export class SchedulePage {
       const title = h('div', { class: 'sched-name sched-main' });
       const label = t('sched.template.removeItem');
       const row: Row = {
-        kind, offset, at, spec, title,
+        id: item.id ?? newScheduleId(), kind, offset, at, spec, title,
         el: h('div', { class: 'naming-rule-wrap' },
           h('div', { class: 'inline sched-item-head' }, title, h('button', {
             class: 'icon danger', html: icons.trash, title: label, 'aria-label': label,
@@ -601,7 +676,7 @@ export class SchedulePage {
         const spec = last?.spec.value() ?? this.newSpec();
         const ends = last?.kind.value === 'at' ? (parseClock(last.at.value) ?? Infinity) + spec.durationSec : null;
         const row = addItem({
-          ...spec, name: '{mmdd}_', offsetSec: last && ends === null ? (offsetOf(last) ?? 0) + spec.durationSec : 0,
+          ...spec, label: undefined, name: '{mmdd}_', offsetSec: last && ends === null ? (offsetOf(last) ?? 0) + spec.durationSec : 0,
           // Left empty when that would be the next day.
           ...(ends === null ? {} : { at: ends < 86400 ? clockText(ends) : '' }),
         });
@@ -610,8 +685,10 @@ export class SchedulePage {
         row.spec.name.focus();
       },
     }, t('sched.template.addItem'));
+    const events = new Set((this.state?.schedules ?? []).filter((s) => existing && s.event?.template === existing.id).map((s) => s.event!.id));
     m.body.append(
       h('div', { class: 'form-note' }, t('sched.template.note')),
+      events.size ? h('div', { class: 'form-note' }, t('sched.template.follow', { count: events.size })) : '',
       h('div', { class: 'form-grid' },
         ...field(t('sched.template.name'), name),
         ...field(t('sched.template.overlap'), overlap, h('div', { class: 'form-note' }, t('sched.template.overlapNote')))),
@@ -633,7 +710,7 @@ export class SchedulePage {
           if (at !== undefined && parseClock(at) === null) return fail(`${t('sched.template.item', { n: i + 1 })}: ${t('sched.err.time')}`, row.at);
           const offsetSec = at === undefined ? offsetOf(row) : 0;
           if (offsetSec === null || offsetSec > MAX_OFFSET_SEC) return fail(`${t('sched.template.item', { n: i + 1 })}: ${t('sched.err.offset')}`, row.offset);
-          const item = { ...row.spec.value(), offsetSec, ...(at === undefined ? {} : { at }) };
+          const item = { id: row.id, ...row.spec.value(), offsetSec, ...(at === undefined ? {} : { at }) };
           const problem = issueText(specProblem(item, title));
           if (problem) return fail(`${t('sched.template.item', { n: i + 1 })}: ${problem}`, row.spec.name);
           items.push(item);
