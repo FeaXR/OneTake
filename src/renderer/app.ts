@@ -20,6 +20,7 @@ import { OutputPanel } from './panel.ts';
 import { PeakPyramid } from './peaks.ts';
 import { Player } from './player.ts';
 import { RecordingController } from './recording.ts';
+import { SchedulePage } from './schedule.ts';
 import { accentColor, applyTheme, currentTheme, onThemeChange } from './theme.ts';
 import { Timeline } from './timeline.ts';
 
@@ -34,7 +35,7 @@ const EDGE_PREVIEW_SEC = 3;
 /** How long the "new version" message stays up. */
 const UPDATE_TOAST_MS = 10000;
 /** The pages of the settings dialog. */
-type SettingsPage = 'interface' | 'export' | 'eq' | 'recording' | 'folders' | 'shortcuts' | 'app';
+type SettingsPage = 'interface' | 'export' | 'eq' | 'recording' | 'schedule' | 'folders' | 'shortcuts' | 'app';
 
 const basename = (p: string) => p.replace(/^.*[\\/]/, '');
 const DEVELOPER_NAME = 'Fixr';
@@ -290,6 +291,8 @@ export class App {
       },
       { id: 'rec.start', label: t('cmd.rec.start'), run: () => this.recording.openDialog(), enabled: () => !this.recording.active },
       { id: 'rec.stop', label: t('cmd.rec.stop'), run: () => this.recording.stop(), enabled: () => this.recording.active },
+      // Only the desktop app: a system scheduler cannot start a web page.
+      ...(window.studio.schedule ? [{ id: 'rec.schedule', label: t('cmd.rec.schedule'), run: () => this.openSettings('schedule') }] : []),
       {
         id: 'view.followLive', label: t('cmd.view.followLive'), enabled: () => ed.recording,
         run: () => {
@@ -981,7 +984,8 @@ export class App {
 
   // ---------- Settings ----------
 
-  private openSettings(): void {
+  private openSettings(page?: SettingsPage): void {
+    if (page) this.settingsPage = page;
     const ed = this.editor;
     const s: Settings = {
       ...ed.settings,
@@ -1050,11 +1054,13 @@ export class App {
     // Esc or a click beside the dialog asks first when something was changed, so a half-written
     // folder rule is not lost to a stray click.
     const before = JSON.stringify([s, this.keymap.toRecord()]);
+    const schedulePage = window.studio.schedule && new SchedulePage(window.studio.schedule, () => this.editor.settings);
     const m = openModal(t('settings.title'), {
       wide: true,
       className: 'settings-modal',
       onClose: () => {
         shortcuts.dispose();
+        schedulePage?.dispose();
         applyTheme(this.editor.settings.theme, this.editor.settings.accent);
       },
       confirmClose: async () => JSON.stringify([s, shortcuts.result()]) === before || await choose(
@@ -1150,6 +1156,7 @@ export class App {
           ),
         ),
       ]],
+      ...(schedulePage ? [['schedule', t('settings.page.schedule'), [schedulePage.el]] as [SettingsPage, string, HTMLElement[]]] : []),
       ['folders', t('settings.page.folders'), [
         card(t('settings.naming'),
           // The full reference stays one click away; the parts can also be clicked in each rule.
@@ -1588,7 +1595,7 @@ export class App {
           btn('zoom.selection', icons.zoomSel, null, t('tb.zoomSelection.tip')),
           btn('zoom.fit', icons.fit, null, t('tb.zoomFit.tip')),
         )),
-        section(this.rec.button, this.rec.box),
+        section(this.rec.button, ...(window.studio.schedule ? [btn('rec.schedule', icons.schedule, null, t('tb.schedule.tip'))] : []), this.rec.box),
       ),
       h('div', { class: 'tb-end' },
         this.clock,

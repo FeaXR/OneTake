@@ -355,6 +355,7 @@ const api: StudioApi = {
   onSettingsChanged: () => () => {},
   onShortcutsChanged: () => () => {},
   cliLog: () => {},
+  schedule: null,
 
   saveProject: (wavPath, project) => db.set(`session:${wavPath}`, { wavPath, ...project }),
   getSettings,

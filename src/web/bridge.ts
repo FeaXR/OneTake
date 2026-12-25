@@ -139,6 +139,7 @@ const api: StudioApi = {
   onSettingsChanged: () => () => {},
   onShortcutsChanged: () => () => {},
   cliLog: () => {},
+  schedule: null,
 
   saveProject: (wavPath, project) => call('project:save', wavPath, project),
   getSettings: () => call('settings:get'),

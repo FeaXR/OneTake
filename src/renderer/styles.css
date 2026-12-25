@@ -454,7 +454,7 @@ button.token-chip { font-family: 'Cascadia Mono', Consolas, monospace; font-size
 .row-issues .pending { color: var(--text-dim); }
 .panel-foot .form-note .err { color: var(--danger); }
 
-input[type='text'], input[type='number'], select {
+input[type='text'], input[type='number'], input[type='date'], input[type='time'], select {
   font: inherit;
   color: var(--text);
   background: var(--bg);
@@ -654,6 +654,32 @@ select.preset-input { width: auto; }
 .about { display: flex; flex-direction: column; gap: 4px; }
 .about-links { display: flex; gap: 14px; margin-top: 2px; }
 .about-links a { color: var(--accent-text); }
+
+/* ---------- Schedule ---------- */
+
+.sched-page { display: flex; flex-direction: column; gap: 12px; }
+.sched-list { display: flex; flex-direction: column; }
+/* Rows are separated by a line, like the folder rules, so the card holds no cards. */
+.sched-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); }
+.sched-row.off .sched-main { opacity: 0.55; }
+.sched-main { flex: 1; min-width: 0; }
+.sched-name { font-weight: 600; overflow-wrap: anywhere; }
+.sched-main .form-note { overflow-wrap: anywhere; min-height: 0; }
+/* An event's recordings are set in under its name. */
+.sched-event > .sched-row:not(:first-child) { margin-left: 18px; }
+.sched-event > .sched-row:not(:first-child) .sched-name { font-weight: 400; }
+.sched-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.sched-days { flex-wrap: wrap; }
+.sched-item-head { display: flex; align-items: center; }
+.sched-warning { color: var(--warn); }
+.sched-command summary { cursor: pointer; color: var(--text-dim); }
+.sched-command code {
+  display: block; margin: 6px 0; padding: 8px; max-height: 120px; overflow: auto; user-select: text;
+  overflow-wrap: anywhere; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 11px;
+  background: var(--bg-3); border-radius: var(--radius);
+}
+.form-grid > [hidden], .form-note[hidden] { display: none; }
+.form-grid .token-chips { margin-top: 6px; }
 
 /* ---------- Web builds: file browser ---------- */
 
