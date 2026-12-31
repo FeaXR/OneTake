@@ -164,6 +164,7 @@ PackageLocale: en-US
 Publisher: Fixr
 PublisherUrl: https://github.com/${owner}
 PublisherSupportUrl: ${homepage}/issues
+PrivacyUrl: ${homepage}/blob/main/PRIVACY.md
 PackageName: One Take
 PackageUrl: ${homepage}
 License: MIT
