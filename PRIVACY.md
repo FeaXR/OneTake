@@ -28,6 +28,8 @@ One Take uses an audio input only for recording. It opens an input when you open
 | Update files | `%LOCALAPPDATA%\one-take-updater` | Downloaded installers |
 | Technical files | `%APPDATA%\One Take` | Browser-engine files (One Take is built on Electron), the spell-checking dictionary, and the random update ID described below |
 
+One Take doesn't encrypt these files. They are protected only by your Windows account and the permissions of the folders they are in, so anyone who can open those folders can open the files. To encrypt them, use a tool such as BitLocker or Windows device encryption.
+
 If you choose a network drive or a folder that another program syncs, such as OneDrive, that service handles the files under its own terms. This can include your Documents folder, where sessions are kept.
 
 ## What leaves your computer
