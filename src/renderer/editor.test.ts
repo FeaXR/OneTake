@@ -128,6 +128,30 @@ test('while recording, zooming out fully shows all of it, and all of a set lengt
   assert.equal(timed.liveLength, null);
 });
 
+test('changing the set length while recording changes how far the view reaches', () => {
+  globalThis.requestAnimationFrame ??= () => 0;
+  (globalThis as { window?: unknown }).window ??= { studio: { setDirty: () => {} } };
+  const ed = new Editor();
+  ed.view.widthPx = 1000;
+  ed.setLiveLength(600); // nothing is being recorded
+  assert.equal(ed.liveLength, null);
+
+  const info = { path: '/1025_live.wav', sampleRate: 48000, channels: 2, bitsPerSample: 24, sampleFormat: 'int' as const, frames: 0, duration: 0 };
+  ed.liveLength = 3600;
+  ed.startLive(info, null as never);
+  ed.growTo(48000 * 120);
+  ed.setLiveLength(7200);
+  ed.zoomAt(0.001);
+  near(ed.viewEnd, 7200);
+  ed.setLiveLength(1800); // zoomed out further than that: the view comes back in
+  assert.equal(ed.liveLength, 1800);
+  near(ed.view.start, 0);
+  near(ed.viewEnd, 1800);
+  ed.setLiveLength(null);
+  assert.equal(ed.liveLength, null);
+  assert.ok(ed.viewEnd >= ed.duration);
+});
+
 test('a cut inside a fade pauses the fade instead of cutting it short', () => {
   const ed = new Editor();
   ed.settings = { ...DEFAULT_SETTINGS, fadeInSec: 2, fadeInCurve: 'tri', fadeOutSec: 1, fadeOutCurve: 'tri', cutCrossfadeMs: 0 };
