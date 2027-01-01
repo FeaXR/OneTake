@@ -673,6 +673,9 @@ select.preset-input { width: auto; }
 /* ---------- Schedule ---------- */
 
 .sched-page { display: flex; flex-direction: column; gap: 12px; }
+.sched-tabbed { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.sched-tabbed > [role='tabpanel'] { align-self: stretch; }
+.sched-tabbed .segmented button { padding: 4px 12px; }
 .sched-list { display: flex; flex-direction: column; gap: 6px; }
 /* Each entry is a box of its own, so the list stands apart from the notes above it. */
 .sched-list > * { border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-3); }

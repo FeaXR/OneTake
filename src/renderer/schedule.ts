@@ -15,6 +15,11 @@ import { listInputs } from './recorder.ts';
 
 const RUNS_SHOWN = 10;
 const COLLAPSED_KEY = 'schedule-collapsed';
+const TAB_KEY = 'schedule-tab';
+
+/** The two lists of scheduled recordings. */
+const TABS = ['once', 'repeating'] as const;
+type Tab = (typeof TABS)[number];
 /** Monday first, as in most of the app's languages. */
 const WEEKDAYS = [1, 2, 3, 4, 5, 6, 0];
 
@@ -28,6 +33,8 @@ const fullTime = (sec: number) => (sec < 3600 ? `0:${formatTime(sec, 0).padStart
 /** "09:20", with seconds only when there are any, as a time field takes it. */
 const clockText = (sec: number) => new Date(sec * 1000).toISOString().slice(11, sec % 60 ? 19 : 16);
 let fieldCount = 0;
+
+const tabOf = (group: Schedule[]): Tab => (group.some((s) => s.repeat.kind !== 'once') ? 'repeating' : 'once');
 
 /** The file a schedule makes next, without .wav; what the lists show for one without a name of its own. */
 function fileName(s: Schedule): string {
@@ -162,6 +169,8 @@ export class SchedulePage {
   private state: ScheduleState | null = null;
   private readonly unsubscribe: () => void;
   private inputNames: Promise<string[]> | null = null;
+  /** The list shown, kept for the next time. */
+  private tab: Tab = localStorage.getItem(TAB_KEY) === 'repeating' ? 'repeating' : 'once';
   /** Events whose recordings are folded away, kept for the next time. */
   private readonly collapsed = new Set((localStorage.getItem(COLLAPSED_KEY) ?? '').split(' ').filter(Boolean));
 
@@ -263,9 +272,11 @@ export class SchedulePage {
     return b;
   }
 
-  /** Single recordings and events, whichever comes next first; an event's recordings stay together. */
+  /**
+   * One-off and repeating recordings, each on a tab: single ones and events, whichever comes next
+   * first. An event's recordings stay together, with the repeating ones if any of them repeats.
+   */
   private scheduleList(state: ScheduleState): HTMLElement {
-    if (!state.schedules.length) return h('div', { class: 'form-note' }, t('sched.empty'));
     const now = Date.now();
     const next = (s: Schedule) => nextOccurrences(s, now)[0]?.start ?? Infinity;
     const groups = new Map<string, Schedule[]>();
@@ -275,7 +286,49 @@ export class SchedulePage {
       groups.set(key, [...(groups.get(key) ?? []), s]);
     }
     const ordered = [...groups.values()].sort((a, b) => Math.min(...a.map(next)) - Math.min(...b.map(next)));
-    return h('div', { class: 'sched-list' }, ...ordered.map((group) => (group[0].event ? this.eventGroup(group, next) : this.scheduleRow(group[0]))));
+    const lists = { once: ordered.filter((g) => tabOf(g) === 'once'), repeating: ordered.filter((g) => tabOf(g) === 'repeating') };
+    const panel = h('div', { id: 'sched-tabpanel', role: 'tabpanel', 'aria-labelledby': `sched-tab-${this.tab}` },
+      lists[this.tab].length
+        ? h('div', { class: 'sched-list' }, ...lists[this.tab].map((group) => (group[0].event ? this.eventGroup(group, next) : this.scheduleRow(group[0]))))
+        : h('div', { class: 'form-note' }, t(`sched.empty.${this.tab}`)));
+    const tabs = TABS.map((tab) => {
+      const b = h('button', {
+        type: 'button', id: `sched-tab-${tab}`, role: 'tab', class: tab === this.tab ? 'active' : '', tabIndex: tab === this.tab ? 0 : -1,
+        'aria-selected': String(tab === this.tab), 'aria-controls': panel.id,
+        onclick: () => this.showTab(tab),
+        onkeydown: (e: KeyboardEvent) => {
+          if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+          e.preventDefault();
+          this.showTab(tab === 'once' ? 'repeating' : 'once');
+        },
+      }, `${t(`sched.tab.${tab}`)} (${lists[tab].length})`);
+      b.dataset.key = `tab-${tab}`;
+      return b;
+    });
+    return h('div', { class: 'sched-tabbed' }, h('div', { class: 'segmented', role: 'tablist', 'aria-label': t('sched.title') }, ...tabs), panel);
+  }
+
+  /** Shows a list; the focus moves along when it is on the tabs. */
+  private showTab(tab: Tab): void {
+    this.tab = tab;
+    localStorage.setItem(TAB_KEY, tab);
+    if (!this.state) return;
+    const onTabs = (document.activeElement as HTMLElement | null)?.dataset.key?.startsWith('tab-');
+    this.take(this.state);
+    if (onTabs) this.el.querySelector<HTMLElement>(`[data-key="tab-${tab}"]`)?.focus();
+  }
+
+  /** Shows the list that has a schedule just saved. */
+  private showSaved(state: ScheduleState, id: string): void {
+    const saved = state.schedules.find((s) => s.id === id);
+    if (!saved) return;
+    const tab = tabOf(saved.event ? state.schedules.filter((s) => s.event?.id === saved.event!.id) : [saved]);
+    if (tab !== this.tab) this.showTab(tab);
+  }
+
+  /** What a new recording or event starts as: what the list shown has. */
+  private newRepeat(day: Date): Repeat {
+    return this.tab === 'once' ? { kind: 'once', date: dayText(day) } : { kind: 'weekly', weekdays: [day.getDay()] };
   }
 
   /** An event: a header that switches, folds, renames and deletes it as a whole, over its recordings. */
@@ -493,7 +546,7 @@ export class SchedulePage {
     };
     let ready = false;
     const soon = new Date(Date.now() + 3600_000);
-    const when = whenFields(existing ?? { repeat: { kind: 'once', date: dayText(soon) }, time: `${String(soon.getHours()).padStart(2, '0')}:00` }, update);
+    const when = whenFields(existing ?? { repeat: this.newRepeat(soon), time: `${String(soon.getHours()).padStart(2, '0')}:00` }, update);
     const spec = specFields(existing ?? this.newSpec(), inputs, !!existing?.event, update);
     m.body.append(
       existing?.event ? h('div', { class: 'form-note' }, !existing.offsetSec ? t('sched.partOfOnly', { event: existing.event.name }) : t('sched.partOf', { event: existing.event.name, offset: formatTime(existing.offsetSec, 0) })) : '',
@@ -514,6 +567,7 @@ export class SchedulePage {
         save.disabled = false;
         if (!state) return;
         m.close();
+        this.showSaved(state, s.id);
         this.warnAboutWake(state, s.enabled);
       },
     }, t('btn.save'));
@@ -580,7 +634,7 @@ export class SchedulePage {
           : `${s.offsetSec ? `+${formatTime(s.offsetSec, 0)}` : s.time} · ${s.label ?? s.name}`);
       }));
     };
-    const when = whenFields({ repeat: { kind: 'once', date: dayText(new Date()) }, time: '19:00' }, update);
+    const when = whenFields({ repeat: this.newRepeat(new Date()), time: '19:00' }, update);
     m.body.append(
       h('div', { class: 'form-grid' }, ...field(t('sched.event.template'), select), ...field(t('sched.event.name'), name), ...when.els),
       h('div', { class: 'form-section' }, t('sched.event.recordings')), list, error);
@@ -600,6 +654,7 @@ export class SchedulePage {
         save.disabled = false;
         if (!state) return;
         m.close();
+        this.showSaved(state, schedules[0].id);
         this.warnAboutWake(state);
       },
     }, t('sched.event.add'));
