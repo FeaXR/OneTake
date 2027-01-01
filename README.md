@@ -76,7 +76,7 @@ On a Mac, use **Cmd** wherever this page says Ctrl, and **Option** for Alt. Shor
 
 From version 1.6.2, One Take can also be installed with a package manager, which then also updates it.
 
-**winget** (Windows), the same as the installer above. One Take is [waiting for review](https://github.com/microsoft/winget-pkgs/pull/475528) to be added to winget, so this command works only once that is merged:
+**winget** (Windows), the same as the installer above:
 
 ```bash
 winget install FeaXR.OneTake
