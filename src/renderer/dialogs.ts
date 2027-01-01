@@ -146,6 +146,49 @@ export function choose<T extends string>(
   });
 }
 
+/**
+ * A small dialog under `anchor` that leaves the rest of the window usable. Esc, a click outside
+ * it or a press on the anchor (whose click handler toggles it) closes it. Returns its close function.
+ */
+export function openPopover(anchor: HTMLElement, title: string, content: HTMLElement[], onClose: () => void): () => void {
+  const el = h('div', { class: 'popover', role: 'dialog', 'aria-label': title, tabindex: '-1' }, h('h2', {}, title), ...content);
+  const opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+  const place = () => {
+    const r = anchor.getBoundingClientRect();
+    el.style.left = `${Math.max(4, Math.min(r.left, window.innerWidth - el.offsetWidth - 4))}px`;
+    el.style.top = `${r.bottom + 6}px`;
+  };
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    const hadFocus = el.contains(document.activeElement);
+    el.remove();
+    document.removeEventListener('pointerdown', onPointer, true);
+    window.removeEventListener('resize', place);
+    anchor.setAttribute('aria-expanded', 'false');
+    onClose();
+    if (hadFocus && opener?.isConnected) opener.focus();
+  };
+  const onPointer = (e: PointerEvent) => {
+    if (e.target instanceof Node && !el.contains(e.target) && !anchor.contains(e.target) && !modalOpen()) close();
+  };
+  el.addEventListener('keydown', (e) => {
+    // These belong to the controls in here; the window's other shortcuts keep working.
+    if (['Escape', 'Enter', ' ', 'Tab'].includes(e.key)) e.stopPropagation();
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      close();
+    }
+  });
+  document.addEventListener('pointerdown', onPointer, true);
+  window.addEventListener('resize', place);
+  root().append(el);
+  anchor.setAttribute('aria-expanded', 'true');
+  place();
+  return close;
+}
+
 let toastTimer = 0;
 /** Shows a short message; `ms` keeps it up longer than usual. Screen readers read it out. */
 export function toast(message: string, kind: 'info' | 'error' = 'info', ms?: number): void {
