@@ -29,12 +29,16 @@ export class QuietRun {
  * the count again, and once it has fired it stays fired.
  */
 export class SilenceDetector {
+  readonly floorDb: number;
+  readonly holdSec: number;
   private readonly limit: number;
   private readonly holdFrames: number;
   private quiet = 0;
   private done = false;
 
   constructor(sampleRate: number, floorDb: number, holdSec: number) {
+    this.floorDb = floorDb;
+    this.holdSec = holdSec;
     this.limit = 10 ** (floorDb / 20);
     this.holdFrames = Math.max(1, Math.round(holdSec * sampleRate));
   }

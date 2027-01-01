@@ -5,11 +5,12 @@ import { atClock, expandName, type DueRecording } from '../shared/schedule.ts';
 import type { AudioInfo } from '../shared/types.ts';
 import { filenameProblem } from '../shared/validate.ts';
 import type { CaptureBlock } from './capture-worklet.ts';
-import { choose, openModal, toast } from './dialogs.ts';
+import { choose, openModal, openPopover, toast } from './dialogs.ts';
 import { h, pathText } from './dom.ts';
 import type { Editor } from './editor.ts';
 import { Meter } from './meter.ts';
-import { QuietRun, SILENT_SHOWN_AFTER_SEC, SilenceDetector } from '../shared/silence.ts';
+import { RecordingLimits } from '../shared/recording-limits.ts';
+import { QuietRun, SILENT_SHOWN_AFTER_SEC } from '../shared/silence.ts';
 import { PeakPyramid } from './peaks.ts';
 import { InputCapture, InputsBlockedError, listInputs } from './recorder.ts';
 
@@ -20,6 +21,8 @@ const LATE_MS = 2000;
 /** How long, and how often, a scheduled recording looks for its input. */
 const INPUT_WAIT_MS = 60_000;
 const INPUT_RETRY_MS = 3000;
+/** What the buttons beside the length of a running recording add to it, in minutes. */
+const LENGTH_STEPS_MIN = [-15, -5, 5, 15];
 const basename = (p: string) => p.replace(/^.*[\\/]/, '');
 const pad2 = (v: number) => String(v).padStart(2, '0');
 
@@ -62,22 +65,16 @@ export class RecordingController {
   private lastAppend: Promise<unknown> = Promise.resolve();
   private stopping: Promise<void> | null = null;
   private path = '';
-  /** Frames still to record when the recording has a set length. */
-  private framesLeft: number | null = null;
-  /** The set length in seconds, or null when it records until stopped. */
-  private lengthSec: number | null = null;
+  /** Counts what is recorded and says when to stop by itself, from Start until it is fully stopped. */
+  private limits: RecordingLimits | null = null;
   /** The recording was started from the command line, so what happens is printed there too. */
   private fromCommand = false;
   /** Follows how long the input has been silent, for the waveform. */
   private quietRun: QuietRun | null = null;
-  /** Frames handed to the file since Start. */
-  private framesWritten = 0;
-  /** Where the silence that stopped the recording began, in frames; the file is cut there. */
-  private silenceStart: number | null = null;
-  /** Watches the input for digital silence while a recording that asked for it runs. */
-  private silence: SilenceDetector | null = null;
   /** Closes the Record dialog while it is open. */
   private closeDialog: (() => void) | null = null;
+  /** Closes the popup that changes the running recording, while it is open. */
+  private closeLimits: (() => void) | null = null;
 
   constructor(editor: Editor, host: RecordingHost) {
     this.editor = editor;
@@ -89,6 +86,11 @@ export class RecordingController {
     return this.writing || this.stopping !== null;
   }
 
+  /** The set length in seconds, or null when it records until stopped. */
+  private get lengthSec(): number | null {
+    return this.limits?.lengthSec ?? null;
+  }
+
   /** Recorded length, for the toolbar; with a set length also the length it stops at ("1:23 / 5:00"). */
   get elapsedText(): string {
     const elapsed = formatTime(this.active ? this.editor.duration : 0, 0);
@@ -97,9 +99,97 @@ export class RecordingController {
 
   /** The toolbar time's tooltip: with a set length, how long is left (see hoverTip: worked out when it appears). */
   get elapsedTip(): string {
-    if (this.lengthSec === null || !this.active) return t('tb.recTime.tip');
-    const left = Math.max(0, this.lengthSec - this.editor.duration);
-    return t('tb.recTime.leftTip', { left: formatTime(left, 0), length: formatTime(this.lengthSec, 0) });
+    return `${this.lengthSec === null || !this.active ? t('tb.recTime.tip') : this.leftText(this.lengthSec)}. ${t('tb.recTime.changeTip')}`;
+  }
+
+  private leftText(lengthSec: number): string {
+    const left = Math.max(0, lengthSec - this.editor.duration);
+    return t('tb.recTime.leftTip', { left: formatTime(left, 0), length: formatTime(lengthSec, 0) });
+  }
+
+  // ---------- Changing a running recording ----------
+
+  /** Opens (or closes) the popup under the toolbar time: when the running recording stops by itself. */
+  toggleLimits(anchor: HTMLElement): void {
+    if (this.closeLimits) return this.closeLimits();
+    const limits = this.limits;
+    if (!limits || !this.writing || this.stopping) return;
+    const initial = this.lengthSec === null ? '' : formatTime(this.lengthSec, 0);
+    const error = h('div', { class: 'form-note err', role: 'alert' });
+    const fail = (text: string) => {
+      error.textContent = text;
+      length.focus();
+    };
+    const tooShort = () => fail(t('recLimits.tooShort', { time: formatTime(limits.recordedSec, 0) }));
+    /** The length typed in (null: until stopped), or undefined after saying what is wrong with it. */
+    const typed = (): number | null | undefined => {
+      const text = length.value.trim();
+      if (!text) return null;
+      // Left alone, a length with a fraction (a scheduled recording that came late) stays exact.
+      if (text === initial) return this.lengthSec;
+      const sec = parseDuration(text);
+      if (sec !== null) return sec;
+      fail(t('dlg.rec.lengthBad', { value: text }));
+      return undefined;
+    };
+    const length = h('input', {
+      type: 'text', id: 'rec-limit-length', class: 'rec-length', spellcheck: false, value: initial, placeholder: t('dlg.rec.lengthNone'),
+      oninput: () => (error.textContent = ''),
+      onkeydown: (e: KeyboardEvent) => {
+        if (e.key === 'Enter') apply();
+      },
+    });
+    const step = (minutes: number) => {
+      const from = typed();
+      if (from === undefined) return;
+      const sec = limits.stepLength(from, minutes);
+      if (sec === null) return tooShort();
+      error.textContent = '';
+      length.value = formatTime(sec, 0);
+    };
+    const silence = h('input', { type: 'checkbox', id: 'rec-limit-silence', checked: limits.silence !== null });
+    const silenceLimit = limits.silence ?? this.silenceSettings();
+    const apply = () => {
+      const sec = typed();
+      if (sec === undefined) return;
+      const changed = sec !== this.lengthSec;
+      if (changed && !this.setLength(sec)) return tooShort();
+      if (this.writing && !this.stopping) limits.setSilence(silence.checked ? this.silenceSettings() : null);
+      this.closeLimits?.();
+      if (changed) toast(sec === null ? t('recLimits.untilStopped') : this.leftText(sec));
+    };
+    this.closeLimits = openPopover(anchor, t('recLimits.title'), [
+      h('div', { class: 'popover-field' },
+        h('label', { for: 'rec-limit-length' }, t('dlg.rec.length')),
+        h('div', { class: 'popover-steps' }, length,
+          ...LENGTH_STEPS_MIN.map((m) => h('button', { onclick: () => step(m) }, t('recLimits.step', { n: `${m < 0 ? '−' : '+'}${Math.abs(m)}` })))),
+        h('div', { class: 'form-note' }, t('recLimits.lengthNote'))),
+      h('div', { class: 'popover-field' },
+        h('label', { class: 'popover-check' }, silence, t('dlg.rec.stopOnSilence')),
+        h('div', { class: 'form-note' }, t('dlg.rec.stopOnSilenceNote', {
+          floor: formatNumber(silenceLimit.floorDb, 0),
+          time: formatTime(silenceLimit.holdSec, 0),
+        }))),
+      error,
+      h('div', { class: 'popover-foot' },
+        h('button', { onclick: () => this.closeLimits?.() }, t('btn.cancel')),
+        h('button', { class: 'primary', onclick: apply }, t('btn.apply'))),
+    ], () => (this.closeLimits = null));
+    length.focus();
+    length.select();
+  }
+
+  /** Makes the running recording stop at `lengthSec` (null: when someone stops it); false if it is past that already. */
+  private setLength(lengthSec: number | null): boolean {
+    if (!this.writing || this.stopping || !this.limits?.setLength(lengthSec)) return false;
+    this.editor.setLiveLength(lengthSec);
+    this.host.refresh();
+    return true;
+  }
+
+  private silenceSettings() {
+    const { silenceFloorDb, silenceHoldSec } = this.editor.settings;
+    return { floorDb: silenceFloorDb, holdSec: silenceHoldSec };
   }
 
   // ---------- Starting ----------
@@ -279,13 +369,8 @@ export class RecordingController {
     const capture = this.capture!;
     const info = await window.studio.startRecording(folder, file, capture.sampleRate, 2);
     this.path = info.path;
-    this.lengthSec = lengthSec;
-    const { silenceFloorDb, silenceHoldSec } = this.editor.settings;
-    this.framesWritten = 0;
-    this.silenceStart = null;
-    this.quietRun = new QuietRun(silenceFloorDb);
-    this.silence = stopOnSilence ? new SilenceDetector(capture.sampleRate, silenceFloorDb, silenceHoldSec) : null;
-    this.framesLeft = lengthSec === null ? null : Math.round(lengthSec * capture.sampleRate);
+    this.limits = new RecordingLimits(capture.sampleRate, lengthSec, stopOnSilence ? this.silenceSettings() : null);
+    this.quietRun = new QuietRun(this.editor.settings.silenceFloorDb);
     this.editor.liveLength = lengthSec;
     this.peaks = PeakPyramid.empty();
     this.lastAppend = Promise.resolve();
@@ -398,29 +483,22 @@ export class RecordingController {
   private onBlock(block: CaptureBlock): void {
     const seconds = block.planes[0].length / (this.capture?.sampleRate ?? 48000);
     // While a recording that stops on silence is armed, the lights say how long is left.
-    const stopIn = this.writing && this.silence ? Math.max(0, this.editor.settings.silenceHoldSec - this.silence.quietFrames / (this.capture?.sampleRate ?? 48000) - seconds) : null;
+    const stopIn = this.writing && this.limits?.silence ? Math.max(0, this.limits.silence.holdSec - this.limits.quietSec - seconds) : null;
     this.meter.update(block.peaks, seconds, stopIn);
     this.dialogMeter?.update(block.peaks, seconds);
-    if (!this.writing) return;
+    const limits = this.limits;
+    if (!this.writing || !limits) return;
     let planes: Float32Array[] = block.planes;
     // A recording with a set length takes exactly that many frames, then stops.
-    if (this.framesLeft !== null) {
-      const left = this.framesLeft;
-      if (left <= 0) return;
-      if (planes[0].length > left) planes = planes.map((p) => p.subarray(0, left));
-      this.framesLeft = left - planes[0].length;
-      if (this.framesLeft <= 0) queueMicrotask(() => void this.stop(false, true));
-    }
+    const { take, lengthReached, silenceReached } = limits.feed(block.peaks, planes[0].length);
+    if (take === 0) return;
+    if (planes[0].length > take) planes = planes.map((p) => p.subarray(0, take));
+    if (lengthReached) queueMicrotask(() => void this.stop(false, true));
     this.peaks?.append(planes);
-    this.framesWritten += planes[0].length;
-    const run = this.quietRun?.feed(block.peaks, planes[0].length) ?? 0;
-    const rate = this.capture?.sampleRate ?? 48000;
-    this.editor.silentSince = run / rate >= SILENT_SHOWN_AFTER_SEC ? (this.framesWritten - run) / rate : null;
-    if (this.silence?.feed(block.peaks, planes[0].length)) {
-      this.silenceStart = this.framesWritten - this.silence.quietFrames;
-      this.silence = null;
-      queueMicrotask(() => void this.stopOnSilence());
-    }
+    const run = this.quietRun?.feed(block.peaks, take) ?? 0;
+    const rate = limits.sampleRate;
+    this.editor.silentSince = run / rate >= SILENT_SHOWN_AFTER_SEC ? (limits.framesWritten - run) / rate : null;
+    if (silenceReached) queueMicrotask(() => void this.stopOnSilence());
     // The main process writes in the order the blocks are sent; the answer is the live point.
     const append = window.studio.appendRecording(planes).then(
       (frames) => this.editor.growTo(frames),
@@ -472,6 +550,7 @@ export class RecordingController {
       ], 'cancel');
       if (answer !== 'stop' || this.stopping || !this.writing) return;
     }
+    this.closeLimits?.();
     this.stopping = (async () => {
       try {
         // Everything the interface delivered until now still goes into the file. An audio
@@ -481,7 +560,7 @@ export class RecordingController {
         this.closeInput();
         await this.lastAppend;
         // A recording that stopped on silence ends where the silence began.
-        const trim = this.silenceStart === null ? 0 : Math.max(0, this.framesWritten - this.silenceStart);
+        const trim = this.limits?.trimFrames ?? 0;
         const info = await window.studio.stopRecording(trim || undefined);
         if (info) {
           this.editor.endLive(info);
@@ -492,10 +571,7 @@ export class RecordingController {
         toast(errorText(err), 'error');
       } finally {
         this.writing = false;
-        this.framesLeft = null;
-        this.lengthSec = null;
-        this.silence = null;
-        this.silenceStart = null;
+        this.limits = null;
         this.quietRun = null;
         this.editor.silentSince = null;
         this.fromCommand = false;

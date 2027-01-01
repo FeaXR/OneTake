@@ -67,7 +67,10 @@ export class App {
   private readonly recording: RecordingController;
   private readonly rec = {
     button: h('button', { class: 'rec-button', onclick: () => this.commands.run(this.recording.active ? 'rec.stop' : 'rec.start') }),
-    time: h('div', { class: 'rec-time' }),
+    time: h('button', {
+      class: 'rec-time', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'aria-description': t('tb.recTime.changeTip'),
+      onclick: () => this.recording.toggleLimits(this.rec.time),
+    }),
     box: h('div', { class: 'tb-group rec-live hidden' }),
   };
   private readonly status = {

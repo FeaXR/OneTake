@@ -148,6 +148,14 @@ export class Editor {
     this.notify('length');
   }
 
+  /** The running recording now stops at `seconds` (null: when someone stops it). */
+  setLiveLength(seconds: number | null): void {
+    if (!this.recording) return;
+    this.liveLength = seconds;
+    this.clampView();
+    this.notify('length', 'view', 'ui');
+  }
+
   /** The recording stopped; `info` describes the finished file. */
   endLive(info: AudioInfo): void {
     if (!this.recording) return;

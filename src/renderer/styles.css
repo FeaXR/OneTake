@@ -214,6 +214,7 @@ button svg { width: 16px; height: 16px; flex: none; }
   border-radius: var(--radius);
   padding: 2px 8px;
 }
+button.rec-time:hover:not(:disabled), button.rec-time[aria-expanded='true'] { background: color-mix(in srgb, var(--danger-fill) 85%, #000); }
 /* Recording: a red line along the top of the window, readable from across the room, and the
    playhead clock smaller than the recorded time. */
 body.is-recording #toolbar { box-shadow: inset 0 3px 0 var(--danger); }
@@ -630,6 +631,19 @@ kbd {
 .ctx-menu button:hover:not(:disabled) { background: var(--accent-dim); }
 .ctx-menu .key { color: var(--text-faint); font-size: 12px; }
 .ctx-menu hr { border: none; border-top: 1px solid var(--line); margin: 4px 0; }
+
+.popover {
+  position: fixed; z-index: 45; width: max-content; max-width: min(430px, calc(100vw - 8px));
+  display: flex; flex-direction: column; gap: 12px; padding: 14px;
+  background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 8px 24px var(--shadow);
+}
+.popover:focus-visible { outline: none; }
+.popover h2 { margin: 0; font-size: 14px; }
+.popover-field { display: flex; flex-direction: column; gap: 6px; }
+.popover-steps { display: flex; flex-wrap: wrap; gap: 6px; }
+.popover-steps .rec-length { flex: 1 0 100%; }
+.popover-check { display: flex; align-items: center; gap: 8px; }
+.popover-foot { display: flex; justify-content: flex-end; gap: 8px; }
 
 .tip-pop {
   position: fixed; z-index: 80; max-width: 320px; pointer-events: none;
